@@ -1,0 +1,66 @@
+{
+    "environment": "pje2g-simulacao-210",
+    "pje_url": "https://pje2g-simulacao-210.tjba.jus.br/",
+    "known_environments": {
+        "Simulação 210 (TJBA)": "https://pje2g-simulacao-210.tjba.jus.br/",
+        "Simulação Geral (TJBA)": "https://pje2g-simulacao.tjba.jus.br/",
+        "Produção 2º Grau (TJBA)": "https://pje2g.tjba.jus.br/pje-2g/"
+    },
+    "lotacoes": [
+        "2ª Câmara Cível",
+        "Seção Cível de Direito Público",
+        "Tribunal Pleno"
+    ],
+    "open_session_keywords": [
+        "aberta",
+        "em andamento",
+        "em curso",
+        "julgamento em curso",
+        "sessao virtual aberta",
+        "sessão virtual aberta"
+    ],
+    "session_action_keywords": [
+        "relação de julgamento",
+        "relacao de julgamento",
+        "processos",
+        "pauta"
+    ],
+    "scroll_wait_seconds": 2.0,
+    "verify_wait_seconds": 2.0,
+    "batch_size": 2,
+    "menu_offset_y": 42,
+    "scroll_step_px": -250,
+    "bottom_margin_threshold": 90,
+    "fail_safe_enabled": true,
+    "beep_notifications": true,
+    "manual_divergencia_keywords": [
+        "divergência",
+        "divergencia",
+        "divergente"
+    ],
+    "manual_vista_keywords": [
+        "pedido de vista",
+        "vista",
+        "com vista"
+    ],
+    "manual_destaque_keywords": [
+        "destaque",
+        "com destaque",
+        "pedido de destaque"
+    ],
+    "manual_retirada_keywords": [
+        "retirada de pauta",
+        "retirado de pauta",
+        "retirar de pauta"
+    ],
+    "emergency_halt_keywords": [
+        "503",
+        "service temporarily unavailable",
+        "assinatura digital",
+        "certificado",
+        "digite o pin",
+        "senha do token",
+        "pjeoffice",
+        "erro de comunicacao"
+    ]
+}

@@ -1,0 +1,16 @@
+{
+  "gravadoEm": "2026-10-05T14:27:18.978Z",
+  "descricao": "Gravação real de cliques e requisições do PJe 2º Grau TJBA Plenário Virtual",
+  "seletoresChave": {
+    "menuSessoes": "#liSessoes > a > i",
+    "listaSessoes": "#sessoesDataList p-datalist ul > li",
+    "subFrameSessao": "sessao.seam?idsess_=...&iframe=true",
+    "filtrosHeader": "#search > table > tbody > tr > td",
+    "selectSituacaoVoto": "select[id*=\"situacaoVoto\"]",
+    "select2SituacaoVotoContainer": "span[id*=\"situacaoVoto-container\"]",
+    "botaoPesquisar": "input[id*=\"btPesq\"]",
+    "tabelaProcessos": "#relprocs:tb > tr",
+    "acaoAcompanhaRelator": "span[id*=\"anchor\"][class*=\"rich-menu-item-label\"]",
+    "paginacaoInativa": "td.rich-datascr-inact"
+  }
+}

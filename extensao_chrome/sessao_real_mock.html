@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <title>PJe - Sessão de Julgamento</title>
+  <style>
+    body { font-family: Arial, sans-serif; font-size: 12px; margin: 8px; background: #fff; }
+    .rich-tabpanel-content { padding: 10px; }
+    .form-group { margin-bottom: 8px; }
+    .btn { padding: 4px 12px; font-weight: bold; cursor: pointer; border-radius: 3px; }
+    .btn-primary { background: #0070ba; color: white; border: 1px solid #005a96; }
+    .btn-primary:hover { background: #005a96; }
+    .select2-container { display: inline-block; cursor: pointer; border: 1px solid #ccc; padding: 4px 8px; min-width: 140px; border-radius: 3px; background: #fff; }
+    .select2-dropdown { position: absolute; background: white; border: 1px solid #999; box-shadow: 0 4px 10px rgba(0,0,0,0.2); list-style: none; padding: 0; margin: 2px 0 0 0; min-width: 140px; z-index: 9999; display: none; }
+    .select2-dropdown li { padding: 6px 10px; cursor: pointer; }
+    .select2-dropdown li:hover { background: #0070ba; color: white; }
+    table { width: 100%; border-collapse: collapse; margin-top: 15px; }
+    th { background: #eef2f7; border: 1px solid #ccd5e0; padding: 6px; text-align: left; font-size: 11px; }
+    td { border: 1px solid #e2e8f0; padding: 6px; vertical-align: middle; }
+    tr:hover { background: #f8fafc; }
+    .rich-menu-item-label { display: inline-block; padding: 4px 8px; background: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd; border-radius: 4px; cursor: pointer; font-size: 11px; font-weight: bold; }
+    .rich-menu-item-label:hover { background: #0284c7; color: white; }
+    .badge-voto { font-size: 10px; padding: 2px 6px; border-radius: 3px; font-weight: bold; }
+    .voto-nao { background: #fee2e2; color: #991b1b; }
+    .voto-sim { background: #dcfce7; color: #166534; }
+  </style>
+</head>
+<body>
+  <div id="search">
+    <table>
+      <tbody>
+        <tr>
+          <td class="rich-tabpanel-content">
+            <div style="font-weight: bold; font-size: 14px; margin-bottom: 10px; color: #1e3a8a;">
+              SEÇÃO CÍVEL DE DIREITO PÚBLICO / SESSÃO PRESENCIAL / 8:30 H - QUINTA FEIRA 08/10/2026 08H30M
+            </div>
+            <div style="font-size: 13px; font-weight: bold; margin-bottom: 8px;">» Resultado da sessão » Filtros</div>
+            
+            <form id="j_id244">
+              <div style="display: flex; gap: 15px; align-items: flex-end; flex-wrap: wrap;">
+                <div>
+                  <label for="j_id244:situacaoVotoDecoration:situacaoVoto" style="display:block; font-weight: bold; margin-bottom: 3px;">Proferi voto?</label>
+                  <select name="j_id244:situacaoVotoDecoration:situacaoVoto" id="j_id244:situacaoVotoDecoration:situacaoVoto" style="display:none;">
+                    <option value="">Todos</option>
+                    <option value="N">Não</option>
+                    <option value="S">Sim</option>
+                  </select>
+                  
+                  <div class="select2-container" id="select2-wrapper" onclick="toggleDropdown()">
+                    <span class="select2-selection__rendered" id="select2-j_id244:situacaoVotoDecoration:situacaoVoto-container" title="Todos">Todos</span>
+                  </div>
+                  <ul class="select2-dropdown" id="select2-dropdown-menu">
+                    <li onclick="selectOption('', 'Todos')">Todos</li>
+                    <li onclick="selectOption('N', 'Não')">Não</li>
+                    <li onclick="selectOption('S', 'Sim')">Sim</li>
+                  </ul>
+                </div>
+
+                <div>
+                  <label style="display:block; font-weight: bold; margin-bottom: 3px;">Processos por página</label>
+                  <select class="form-control" style="padding: 4px 8px;">
+                    <option>50</option>
+                    <option>100</option>
+                  </select>
+                </div>
+
+                <div>
+                  <input type="button" name="j_id244:btPesq" id="j_id244:btPesq" value="PESQUISAR" class="btn btn-primary" onclick="executarPesquisa()">
+                </div>
+              </div>
+            </form>
+
+            <div style="margin-top: 15px; font-weight: bold; font-size: 13px; border-bottom: 2px solid #0070ba; padding-bottom: 4px;">
+              Relação de julgamento
+            </div>
+
+            <table id="relprocs">
+              <thead>
+                <tr>
+                  <th style="width: 40px;">Ordem</th>
+                  <th>Processo</th>
+                  <th>Relator</th>
+                  <th>Proferi Voto?</th>
+                  <th>Situação</th>
+                  <th style="width: 170px;">Ações</th>
+                </tr>
+              </thead>
+              <tbody id="relprocs:tb">
+                <!-- Processo 1: Confiável (Des. Joséfison Silva Oliveira) -->
+                <tr id="row-proc-1">
+                  <td>1</td>
+                  <td>
+                    <b>8001234-56.2024.8.05.0000</b>
+                    <div style="color: #64748b; font-size: 11px;">Agravo de Instrumento</div>
+                  </td>
+                  <td>Des. Joséfison Silva Oliveira</td>
+                  <td><span class="badge-voto voto-nao" id="status-voto-1">Não</span></td>
+                  <td>Pauta regular</td>
+                  <td>
+                    <form id="relprocs:1108102:j_id469" name="relprocs:1108102:j_id469">
+                      <span id="relprocs:1108102:j_id469:j_id472:anchor" class="rich-menu-item-label" onclick="votar('row-proc-1', 'status-voto-1')">
+                        Acompanha o relator
+                      </span>
+                    </form>
+                  </td>
+                </tr>
+
+                <!-- Processo 2: Confiável (Des. Paulo Alberto Nunes Chenaud) -->
+                <tr id="row-proc-2">
+                  <td>2</td>
+                  <td>
+                    <b>8002345-67.2024.8.05.0000</b>
+                    <div style="color: #64748b; font-size: 11px;">Apelação Cível</div>
+                  </td>
+                  <td>Des. Paulo Alberto Nunes Chenaud</td>
+                  <td><span class="badge-voto voto-nao" id="status-voto-2">Não</span></td>
+                  <td>Pauta regular</td>
+                  <td>
+                    <form id="relprocs:1108103:j_id469" name="relprocs:1108103:j_id469">
+                      <span id="relprocs:1108103:j_id469:j_id472:anchor" class="rich-menu-item-label" onclick="votar('row-proc-2', 'status-voto-2')">
+                        Acompanha o relator
+                      </span>
+                    </form>
+                  </td>
+                </tr>
+
+                <!-- Processo 3: Critério manual (Divergência) - DEVE PULAR -->
+                <tr id="row-proc-3">
+                  <td>3</td>
+                  <td>
+                    <b>8003456-78.2024.8.05.0000</b>
+                    <div style="color: #64748b; font-size: 11px;">Mandado de Segurança</div>
+                  </td>
+                  <td>Des. Joséfison Silva Oliveira</td>
+                  <td><span class="badge-voto voto-nao" id="status-voto-3">Não</span></td>
+                  <td style="color: #b91c1c; font-weight: bold;">Divergência apresentada</td>
+                  <td>
+                    <form id="relprocs:1108104:j_id469" name="relprocs:1108104:j_id469">
+                      <span id="relprocs:1108104:j_id469:j_id472:anchor" class="rich-menu-item-label" onclick="votar('row-proc-3', 'status-voto-3')">
+                        Acompanha o relator
+                      </span>
+                    </form>
+                  </td>
+                </tr>
+
+                <!-- Processo 4: Outro Relator (Não confiável) - DEVE PULAR -->
+                <tr id="row-proc-4">
+                  <td>4</td>
+                  <td>
+                    <b>8004567-89.2024.8.05.0000</b>
+                    <div style="color: #64748b; font-size: 11px;">Apelação Cível</div>
+                  </td>
+                  <td>Desa. Maria do Socorro Barreto Santiago</td>
+                  <td><span class="badge-voto voto-nao" id="status-voto-4">Não</span></td>
+                  <td>Pauta regular</td>
+                  <td>
+                    <form id="relprocs:1108105:j_id469" name="relprocs:1108105:j_id469">
+                      <span id="relprocs:1108105:j_id469:j_id472:anchor" class="rich-menu-item-label" onclick="votar('row-proc-4', 'status-voto-4')">
+                        Acompanha o relator
+                      </span>
+                    </form>
+                  </td>
+                </tr>
+
+                <!-- Processo 5: Já votado (Sim) - DEVE PULAR SE FILTRO NÃO TIVER SIDO APLICADO -->
+                <tr id="row-proc-5" data-sim="true">
+                  <td>5</td>
+                  <td>
+                    <b>8005678-90.2024.8.05.0000</b>
+                    <div style="color: #64748b; font-size: 11px;">Embargos de Declaração</div>
+                  </td>
+                  <td>Des. Paulo Alberto Nunes Chenaud</td>
+                  <td><span class="badge-voto voto-sim">Sim</span></td>
+                  <td>Voto proferido</td>
+                  <td>
+                    <span style="color: #166534; font-size: 11px;">✔ Voto registrado</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <script>
+    function toggleDropdown() {
+      const drop = document.getElementById('select2-dropdown-menu');
+      drop.style.display = drop.style.display === 'block' ? 'none' : 'block';
+    }
+
+    function selectOption(val, text) {
+      const sel = document.getElementById('j_id244:situacaoVotoDecoration:situacaoVoto');
+      const container = document.getElementById('select2-j_id244:situacaoVotoDecoration:situacaoVoto-container');
+      sel.value = val;
+      container.textContent = text;
+      container.title = text;
+      document.getElementById('select2-dropdown-menu').style.display = 'none';
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    function executarPesquisa() {
+      const sel = document.getElementById('j_id244:situacaoVotoDecoration:situacaoVoto');
+      const container = document.getElementById('select2-j_id244:situacaoVotoDecoration:situacaoVoto-container');
+      const row5 = document.getElementById('row-proc-5');
+      if (sel.value === 'N' || container.textContent.trim() === 'Não') {
+        if (row5) row5.style.display = 'none';
+      } else {
+        if (row5) row5.style.display = '';
+      }
+    }
+
+    function votar(rowId, statusId) {
+      const st = document.getElementById(statusId);
+      if (st) {
+        st.textContent = 'Sim';
+        st.className = 'badge-voto voto-sim';
+      }
+      const row = document.getElementById(rowId);
+      if (row) {
+        row.style.background = '#dcfce7';
+      }
+    }
+  </script>
+</body>
+</html>

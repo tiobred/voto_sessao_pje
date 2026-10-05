@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <title>PJe Voto Automático</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="popup-container">
+    <!-- Header -->
+    <header class="popup-header">
+      <div class="header-brand">
+        <span class="header-icon">⚖️</span>
+        <div>
+          <h1>PJe Voto Automático</h1>
+          <p class="subtitle">Des. Raimundo Nonato (TJBA)</p>
+        </div>
+      </div>
+      <span class="badge-status">Ativo</span>
+    </header>
+
+    <!-- Navigation Quick Links -->
+    <section class="section">
+      <label class="section-title">Ambientes PJe 2º Grau</label>
+      <div class="quick-links">
+        <a href="https://pje2g-simulacao-210.tjba.jus.br/" target="_blank" class="link-btn">
+          🏢 Simulação 210
+        </a>
+        <a href="https://pje2g-simulacao.tjba.jus.br/" target="_blank" class="link-btn">
+          🧪 Simulação Geral
+        </a>
+        <a href="https://pje2g.tjba.jus.br/pje-2g/" target="_blank" class="link-btn">
+          🏛️ Produção 2G
+        </a>
+      </div>
+    </section>
+
+    <!-- Trusted Relatores -->
+    <section class="section">
+      <div class="section-header">
+        <label class="section-title">Relatores de Confiança</label>
+        <span class="count-badge" id="relatores-count">0</span>
+      </div>
+      <div class="relatores-list" id="relatores-list"></div>
+      <div class="input-group">
+        <input type="text" id="new-relator-input" placeholder="Novo desembargador...">
+        <button id="add-relator-btn" class="btn-primary">+ Add</button>
+      </div>
+    </section>
+
+    <!-- Settings -->
+    <section class="section">
+      <label class="section-title">Configurações de Execução</label>
+      <div class="setting-row">
+        <span>Tempo de espera por voto:</span>
+        <select id="vote-delay">
+          <option value="1200">1.2 segundos (Rápido)</option>
+          <option value="1600" selected>1.6 segundos (Recomendado)</option>
+          <option value="2200">2.2 segundos (Cauteloso)</option>
+        </select>
+      </div>
+      <div class="setting-row">
+        <span>Pausa entre lotes (2 processos):</span>
+        <select id="batch-pause">
+          <option value="1500">1.5 segundos</option>
+          <option value="2000" selected>2.0 segundos</option>
+          <option value="3000">3.0 segundos</option>
+        </select>
+      </div>
+      <div class="setting-row-checkbox">
+        <input type="checkbox" id="sound-alerts" checked>
+        <label for="sound-alerts">Sinais sonoros de confirmação e alerta</label>
+      </div>
+    </section>
+
+    <!-- Footer -->
+    <footer class="popup-footer">
+      <span class="footer-tip">O painel flutuante abrirá automaticamente ao acessar o PJe TJBA.</span>
+    </footer>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

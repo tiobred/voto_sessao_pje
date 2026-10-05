@@ -1,0 +1,1672 @@
+/**
+ * PJe Voto Automático - Plenário Virtual TJBA
+ * Extensão Chrome Manifest V3 para Acompanhamento de Relator
+ * Perfil: Des. Raimundo Nonato
+ * Versão: 1.5.0
+ *
+ * 1.5.0: o voto só ocorre se o RELATOR (nome depois de "Des./Desa.") E o ÓRGÃO JULGADOR (nome do placar,
+ *        em maiúsculas) estiverem na lista de confiança; confirmação visual antes de cada página de votos.
+ *
+ * Mudanças da 1.4.0 em relação à 1.3.0:
+ *  - Painel só no frame principal; a automação roda SÓ no frame da sessão (sessao.seam).
+ *  - Comunicação entre frames por postMessage com origem validada (antes: '*' sem checagem).
+ *  - Leitura do texto da linha pelo conteúdo VISÍVEL (antes: cloneNode + innerText lia o menu oculto
+ *    e marcava toda linha como "Pedido de Vista").
+ *  - Relator lido do início da linha ("Desa. NOME - PARTES"), não do texto inteiro da célula.
+ *  - Clique somente dentro da própria linha (removido o fallback que clicava no 1º item do documento).
+ *  - Linha localizada de novo pelo id do processo a cada voto (o A4J re-renderiza a tabela) e voto
+ *    confirmado pela presença de "Remover voto" na linha; sem confirmação não conta como votado.
+ *  - "Já votado" = linha tem o item "Remover voto".
+ *  - Paginação: vai para a página atual + 1 (antes: primeiro número inativo, que voltava à página 1).
+ *  - Parada de emergência só em janelas/diálogos visíveis (antes: "503" em qualquer parte da página).
+ *  - Log, relatores e CSV sem innerHTML com texto vindo da página.
+ */
+
+(function () {
+  'use strict';
+
+  if (window.__PJE_VOTO_INJECTED__) return;
+  window.__PJE_VOTO_INJECTED__ = true;
+
+  const VERSION = '1.6.0';
+
+  function isPjePage() {
+    const host = location.hostname.toLowerCase();
+    const path = location.pathname.toLowerCase();
+    // Domínios reais do PJe (ex: pje2g.tjba.jus.br, pje2g-simulacao-210.tjba.jus.br)
+    const isPjeHost = (host.includes('pje') && (host.endsWith('tjba.jus.br') || host.endsWith('jus.br'))) || host.includes('cnj.cloud');
+    // Ambiente local de mock/teste
+    const isLocalMock = (host === 'localhost' || host === '127.0.0.1') && (path.includes('pje') || path.includes('sessao'));
+    return isPjeHost || isLocalMock;
+  }
+
+  // Trava estrita: NUNCA executa nem injeta pop-up em outras abas ou sites normais
+  if (!isPjePage()) return;
+
+  const IS_TOP = window === window.top;
+  const IS_WORKER = /sessao\.seam/.test(location.pathname); // tela da sessão (PJe legado)
+
+  // Frames que não são nem o principal nem a sessão (ex.: iframe do CNJ) não fazem nada nesta versão.
+  if (!IS_TOP && !IS_WORKER) return;
+
+  console.log(`[PJe Voto Auto v${VERSION}] Ativo em: ${location.origin}${location.pathname} | ${IS_TOP ? 'TOP' : 'IFRAME'}${IS_WORKER ? ' + SESSAO' : ''}`);
+
+  const MSG = '__PJE_VOTO__';
+
+  let config = {
+    trustedRelatores: [
+      'Des. Joséfison Silva Oliveira',
+      'José Fison',
+      'Jose Fison',
+      'Des. Paulo Alberto Nunes Chenaud',
+      'Paulo Alberto Nunes Chenaud'
+    ],
+    delayVoteMs: 1600,
+    pauseBatchMs: 2000,
+    batchSize: 2,
+    maxVotos: 200,          // trava de segurança por execução
+    maxPaginas: 20,
+    aplicarFiltroNao: true, // filtra "Situação do voto = Não" antes de votar
+    exigirOrgaoNaLista: true, // exige que o órgão julgador (nome do placar) TAMBÉM esteja na lista
+    confirmarAntes: true,     // mostra o que vai ser votado e pede confirmação a cada página
+    soundAlerts: true,
+    autoScroll: true,
+    highlightRows: true,
+    divergenciaKeywords: ['divergência', 'divergencia', 'divergente'],
+    vistaKeywords: ['pedido de vista', 'vista', 'com vista'],
+    destaqueKeywords: ['destaque', 'com destaque', 'pedido de destaque'],
+    retiradaKeywords: ['retirada de pauta', 'retirado de pauta', 'retirar de pauta'],
+    // Só são procurados em diálogos/janelas visíveis (e o 503 no título/início da página)
+    emergencyHaltKeywords: ['service temporarily unavailable', 'assinatura digital', 'certificado', 'digite o pin', 'senha do token', 'pjeoffice']
+  };
+
+  const state = {
+    isRunning: false,
+    isPaused: false,
+    shouldStop: false,
+    counters: { voted: 0, skippedCriteria: 0, skippedRelator: 0, alreadyVoted: 0 },
+    logs: [],
+    votedRecords: [],
+    currentBatchCount: 0
+  };
+
+  // ======================================================================
+  // UTILIDADES
+  // ======================================================================
+
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  async function waitFor(fn, timeout = 15000, step = 150) {
+    const t0 = Date.now();
+    while (Date.now() - t0 < timeout) {
+      const v = fn();
+      if (v) return v;
+      await sleep(step);
+    }
+    return null;
+  }
+
+  function normalizeText(str) {
+    if (!str) return '';
+    return str.toString().normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  }
+
+  const TITULOS = /\b(des|desa|desembargador|desembargadora|dr|dra|juiz|juiza)\b\.?/g;
+  const stripTitulo = (s) => normalizeText(s).replace(TITULOS, '').replace(/\s+/g, ' ').trim();
+
+  // "Desa. Maria do Socorro Barreto Santiago - PARTES ..." -> "Maria do Socorro Barreto Santiago"
+  function parseRelator(visibleText) {
+    const t = String(visibleText || '').replace(/\s+/g, ' ').trim();
+    const m = t.match(/(?:^|\s)(?:desa?\.?|desembargador(?:a)?)\s+(.+?)\s+-\s+/i);
+    return m ? m[1].trim() : '';
+  }
+
+  // Igualdade do nome (sem título/acento) ou um nome contido por inteiro no outro, com >= 2 palavras.
+  function matchTrustedRelator(relatorName) {
+    const n = stripTitulo(relatorName);
+    if (!n) return false;
+    const nt = n.split(' ').filter((x) => x.length > 2);
+    for (const trusted of config.trustedRelatores) {
+      const c = stripTitulo(trusted);
+      if (!c) continue;
+      if (c === n) return true;
+      const ct = c.split(' ').filter((x) => x.length > 2);
+      if (ct.length >= 2 && nt.length >= 2) {
+        if (ct.every((x) => nt.includes(x)) || nt.every((x) => ct.includes(x))) return true;
+      }
+    }
+    return false;
+  }
+
+  // Texto do próprio elemento, sem o conteúdo dos filhos (o placar tem tooltip oculto dentro do <a>)
+  const ownText = (el) => Array.from(el.childNodes).filter((n) => n.nodeType === 3).map((n) => n.textContent).join(' ').replace(/\s+/g, ' ').trim();
+
+  function containsWord(normText, kw) {
+    const k = normalizeText(kw).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp('(^|[^a-z0-9])' + k + '([^a-z0-9]|$)').test(normText);
+  }
+
+  function realClick(el) {
+    for (const t of ['mouseover', 'mousedown', 'mouseup', 'click']) {
+      el.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: window }));
+    }
+  }
+
+  function playBeep(type = 'success') {
+    if (!config.soundAlerts) return;
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      if (type === 'success') {
+        osc.frequency.setValueAtTime(587.33, ctx.currentTime);
+        osc.frequency.setValueAtTime(880, ctx.currentTime + 0.1);
+        gain.gain.setValueAtTime(0.15, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.25);
+        osc.start(); osc.stop(ctx.currentTime + 0.25);
+      } else if (type === 'warning') {
+        osc.frequency.setValueAtTime(440, ctx.currentTime);
+        osc.frequency.setValueAtTime(349.23, ctx.currentTime + 0.15);
+        gain.gain.setValueAtTime(0.2, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.35);
+        osc.start(); osc.stop(ctx.currentTime + 0.35);
+      } else {
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(220, ctx.currentTime);
+        osc.frequency.setValueAtTime(164.81, ctx.currentTime + 0.2);
+        gain.gain.setValueAtTime(0.3, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.5);
+        osc.start(); osc.stop(ctx.currentTime + 0.5);
+      }
+    } catch (e) { /* sem áudio */ }
+  }
+
+  /**
+   * Tema da Vitória (Ayrton Senna) - Fanfarra Triunfal de Conclusão da Sessão
+   * Eduardo Souto Neto / arranjo sintetizado em Web Audio API
+   */
+  function playSennaVictoryTheme() {
+    if (!config.soundAlerts) return;
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+
+      // Notas do clássico Tema da Vitória
+      // [frequência Hz, duração ms, pausa após ms]
+      const melody = [
+        // Frase 1: Tã, tã, tã... TÃÃÃ!
+        { f: 392.00, d: 150, p: 35 },  // Sol4 (G4)
+        { f: 523.25, d: 240, p: 35 },  // Dó5  (C5)
+        { f: 659.25, d: 200, p: 35 },  // Mi5  (E5)
+        { f: 783.99, d: 520, p: 180 }, // Sol5 (G5) sustentado
+
+        // Frase 2: Tã, tã, tã... TÃÃÃ! (eleva para Lá)
+        { f: 392.00, d: 150, p: 35 },  // Sol4 (G4)
+        { f: 523.25, d: 240, p: 35 },  // Dó5  (C5)
+        { f: 659.25, d: 200, p: 35 },  // Mi5  (E5)
+        { f: 880.00, d: 580, p: 180 }, // Lá5  (A5) clímax triunfante
+
+        // Frase 3: Tã, tã, tã, tã... TÃÃÃÃÃN! (final consagrador)
+        { f: 783.99, d: 190, p: 30 },  // Sol5 (G5)
+        { f: 659.25, d: 190, p: 30 },  // Mi5  (E5)
+        { f: 523.25, d: 220, p: 30 },  // Dó5  (C5)
+        { f: 587.33, d: 260, p: 30 },  // Ré5  (D5)
+        { f: 523.25, d: 850, p: 80 }   // Dó5  (C5) acorde final de vitória
+      ];
+
+      let t = ctx.currentTime + 0.05;
+
+      melody.forEach(({ f, d, p }) => {
+        const durSec = d / 1000;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        const filter = ctx.createBiquadFilter();
+
+        // Timbre brass triunfal (trompete de fanfarra)
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(f, t);
+
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(2000, t);
+        filter.frequency.exponentialRampToValueAtTime(1400, t + durSec);
+
+        // Envelope: ataque rápido e firme, sustentação nítida, decay elegante
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.linearRampToValueAtTime(0.18, t + 0.025);
+        gain.gain.setValueAtTime(0.18, t + durSec * 0.7);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + durSec);
+
+        osc.connect(filter);
+        filter.connect(gain);
+        gain.connect(ctx.destination);
+
+        osc.start(t);
+        osc.stop(t + durSec);
+
+        t += durSec + (p / 1000);
+      });
+    } catch (e) {
+      console.warn('[PJe Voto Auto] Falha ao reproduzir áudio da vitória:', e);
+    }
+  }
+
+  if (IS_TOP) {
+    window.__pjePlayVictorySound = playSennaVictoryTheme;
+  }
+
+  // ======================================================================
+  // COMUNICAÇÃO ENTRE FRAMES (origem validada)
+  // ======================================================================
+
+  function toTop(payload) {
+    try { window.top.postMessage(Object.assign({ [MSG]: true }, payload), location.origin); } catch (e) { /* ignora */ }
+  }
+
+  function childWindows(win, depth = 0, out = []) {
+    try {
+      for (let i = 0; i < win.frames.length; i++) {
+        const f = win.frames[i];
+        out.push(f);
+        if (depth < 3) childWindows(f, depth + 1, out);
+      }
+    } catch (e) { /* ignora */ }
+    return out;
+  }
+
+  let pendingAck = null;
+
+  // TOP -> sessão. Só recebem os frames de mesma origem do TOP (targetOrigin), isto é, o frame sessao.seam.
+  function sendCmd(name) {
+    if (IS_WORKER) { runCmd(name); return; } // tela da sessão aberta direto, sem iframes
+    const wins = childWindows(window);
+    wins.forEach((w) => { try { w.postMessage({ [MSG]: true, kind: 'CMD', name }, location.origin); } catch (e) { /* ignora */ } });
+    if (name === 'START' || name === 'FILTER_ONLY' || name === 'INSPECT') {
+      clearTimeout(pendingAck);
+      pendingAck = setTimeout(() => {
+        addLog('Nenhuma tela de sessão respondeu. Abra uma sessão (Plenário Virtual) e tente de novo.', 'warning');
+        updateUiStatus('idle');
+      }, 2000);
+    }
+  }
+
+  window.addEventListener('message', (event) => {
+    const d = event.data;
+    if (!d || d[MSG] !== true) return;
+    if (event.origin !== location.origin) return; // só mesma origem do PJe
+
+    if (IS_TOP && event.source !== window) {
+      if (d.kind === 'LOG') { pushLog(d.entry); }
+      else if (d.kind === 'COUNTERS') { state.counters = d.counters; updateUiCounters(); }
+      else if (d.kind === 'STATUS') { updateUiStatus(d.status); }
+      else if (d.kind === 'ACK') { clearTimeout(pendingAck); }
+      else if (d.kind === 'PLAN') { showConfirmUi(d.plan); }
+      else if (d.kind === 'VOTED_RECORD') { registerVotedRecord(d.record); }
+      else if (d.kind === 'SOUND') {
+        if (d.sound === 'victory') playSennaVictoryTheme();
+        else playBeep(d.sound);
+      }
+    }
+    if (IS_WORKER && !IS_TOP && d.kind === 'CMD' && event.source === window.top) {
+      toTop({ kind: 'ACK', name: d.name });
+      runCmd(d.name);
+    }
+  });
+
+  function runCmd(name) {
+    if (name === 'START') startVotingSession();
+    else if (name === 'FILTER_ONLY') applyFilterProferiVotoNao().then(() => addLog('Filtro aplicado (somente filtro).', 'info'));
+    else if (name === 'INSPECT') executeInspect();
+    else if (name === 'PAUSE') pauseAutomation();
+    else if (name === 'STOP') stopAutomation();
+    else if (name === 'CONFIRM') { if (planResolver) planResolver(true); }
+    else if (name === 'CANCEL') { if (planResolver) planResolver(false); }
+    if (IS_TOP && IS_WORKER) clearTimeout(pendingAck);
+  }
+
+  // ======================================================================
+  // LOG / CONTADORES / STATUS
+  // ======================================================================
+
+  function pushLog(entry) {
+    state.logs.unshift(entry);
+    if (state.logs.length > 200) state.logs.pop();
+    updateUiLogs();
+  }
+
+  function addLog(message, type = 'info', processNum = '', relator = '') {
+    const entry = { timestamp: new Date().toLocaleTimeString('pt-BR'), message, type, processNum, relator };
+    if (IS_TOP) pushLog(entry);
+    else toTop({ kind: 'LOG', entry });
+  }
+
+  function syncCounters() {
+    if (IS_TOP) updateUiCounters();
+    else toTop({ kind: 'COUNTERS', counters: state.counters });
+  }
+
+  function syncStatus(status) {
+    if (IS_TOP) updateUiStatus(status);
+    else toTop({ kind: 'STATUS', status });
+  }
+
+  // ======================================================================
+  // TABELA DA SESSÃO (frame sessao.seam)
+  // ======================================================================
+
+  const rowsEl = () => {
+    const tb = document.querySelector('[id="relprocs:tb"]');
+    return tb ? Array.from(tb.querySelectorAll(':scope > tr')) : [];
+  };
+
+  const pidOf = (tr) => {
+    const e = tr.querySelector('[id^="relprocs:"]');
+    const m = e && e.id.match(/^relprocs:(\d+):/);
+    return m ? m[1] : null;
+  };
+
+  const findRowByPid = (pid) => rowsEl().find((tr) => pidOf(tr) === pid) || null;
+
+  const menuItems = (tr) => Array.from(tr.querySelectorAll('span.rich-menu-item-label'));
+  const hasMenu = (tr, label) => menuItems(tr).some((s) => normalizeText(s.textContent) === normalizeText(label));
+
+  const CNJ_REGEX = /\b\d{7}[-.\s]?\d{2}[-.\s]?\d{4}[-.\s]?8[-.\s]?\d{2}[-.\s]?\d{4}\b/;
+
+  function parseRow(tr) {
+    // Texto VISÍVEL da célula do processo (o menu oculto não entra no innerText de elemento renderizado)
+    const td2 = tr.querySelector(':scope > td:nth-of-type(2)') || tr;
+    const visible = (td2.innerText || '').replace(/\s+/g, ' ').trim();
+    const norm = normalizeText(visible);
+    const cnj = (visible.match(CNJ_REGEX) || [''])[0];
+
+    let manualReason = null;
+    const groups = [
+      ['Divergência', config.divergenciaKeywords],
+      ['Pedido de Vista', config.vistaKeywords],
+      ['Destaque', config.destaqueKeywords],
+      ['Retirada de Pauta', config.retiradaKeywords]
+    ];
+    for (const [rotulo, kws] of groups) {
+      const kw = kws.find((k) => containsWord(norm, k));
+      if (kw) { manualReason = `${rotulo} (${kw})`; break; }
+    }
+
+    const orgaoEl = tr.querySelector('[id$=":tbplacar_:orgaoPlacar"]');
+
+    return {
+      element: tr,
+      pid: pidOf(tr),
+      processNum: cnj || ('PROC-' + pidOf(tr)),
+      relatorName: parseRelator(visible),
+      orgaoName: orgaoEl ? ownText(orgaoEl) : '',
+      isAlreadyVoted: hasMenu(tr, 'Remover voto'),
+      isNotVoter: norm.includes('nao votante'),
+      hasVoteItem: hasMenu(tr, 'Acompanha o relator'),
+      manualReason
+    };
+  }
+
+  function markRow(tr, type, text) {
+    if (!config.highlightRows || !tr) return;
+    tr.classList.remove('pje-auto-row-processing', 'pje-auto-row-voted', 'pje-auto-row-skipped-crit', 'pje-auto-row-skipped-rel', 'pje-auto-row-already');
+    const old = tr.querySelector('.pje-auto-badge');
+    if (old) old.remove();
+    const map = {
+      voted: ['pje-auto-row-voted', 'voted'],
+      warning: ['pje-auto-row-skipped-crit', 'warning'],
+      skipped: ['pje-auto-row-skipped-rel', 'skipped'],
+      already: ['pje-auto-row-already', 'already'],
+      processing: ['pje-auto-row-processing', '']
+    };
+    const m = map[type];
+    if (m) tr.classList.add(m[0]);
+    if (text) {
+      const badge = document.createElement('span');
+      badge.className = `pje-auto-badge ${m ? m[1] : ''}`;
+      badge.textContent = text;
+      (tr.querySelector(':scope > td') || tr).appendChild(badge);
+    }
+  }
+
+  // Clica em "Acompanha o relator" SOMENTE dentro da linha informada.
+  function clickAcompanha(tr) {
+    const item = menuItems(tr).find((s) => normalizeText(s.textContent) === 'acompanha o relator');
+    if (!item) return false;
+    realClick(item);
+    return true;
+  }
+
+  // Paginador RichFaces: vai para (página atual + 1). Existem dois paginadores (topo e rodapé).
+  function currentPageNumber() {
+    const act = document.querySelector('td.rich-datascr-act');
+    const n = act ? parseInt(act.textContent.trim(), 10) : NaN;
+    return Number.isNaN(n) ? null : n;
+  }
+
+  function findNextPageCell(atual) {
+    return Array.from(document.querySelectorAll('td.rich-datascr-inact')).find((td) => td.textContent.trim() === String(atual + 1)) || null;
+  }
+
+  function checkEmergencyHalt() {
+    const title = normalizeText(document.title);
+    if (/\b503\b|service temporarily unavailable/.test(title)) return '503 (título)';
+    const start = normalizeText(document.body ? document.body.innerText.slice(0, 500) : '');
+    if (/503 service|service temporarily unavailable/.test(start)) return '503';
+    const dialogs = Array.from(document.querySelectorAll('.rich-modalpanel, [role="dialog"], .modal.show, .swal2-popup, .ui-dialog'))
+      .filter((e) => e.offsetParent !== null);
+    for (const dlg of dialogs) {
+      const txt = normalizeText(dlg.innerText);
+      for (const kw of config.emergencyHaltKeywords) {
+        if (txt.includes(normalizeText(kw))) return kw;
+      }
+    }
+    return null;
+  }
+
+  // ======================================================================
+  // FILTRO "SITUAÇÃO DO VOTO = NÃO" + PESQUISAR
+  // ======================================================================
+
+  async function waitRerender(oldFirstRow, timeout = 8000) {
+    // A tabela é re-renderizada pelo A4J: a primeira linha antiga deixa de existir/ser a mesma.
+    await waitFor(() => {
+      const r = rowsEl();
+      return r.length && r[0] !== oldFirstRow;
+    }, timeout, 200);
+    await sleep(600);
+  }
+
+  async function applyFilterProferiVotoNao() {
+    addLog('Aplicando filtro "Situação do voto = Não"...', 'info');
+
+    const selectEl = document.querySelector('select[id$="situacaoVotoDecoration:situacaoVoto"]') ||
+      document.querySelector('select[id*="situacaoVoto"]');
+    let filterApplied = false;
+
+    if (selectEl) {
+      const opt = Array.from(selectEl.options).find((o) => {
+        const v = normalizeText(o.value);
+        const t = normalizeText(o.text);
+        return t === 'nao' || v === 'nao' || v === 'n' || v === 'false';
+      });
+      if (opt) {
+        selectEl.value = opt.value;
+        selectEl.dispatchEvent(new Event('input', { bubbles: true }));
+        selectEl.dispatchEvent(new Event('change', { bubbles: true }));
+        // Confere se o campo select2 refletiu a escolha (não editamos o texto do select2 à mão)
+        await sleep(200);
+        const shown = document.querySelector('[id$="situacaoVotoDecoration:situacaoVoto-container"]');
+        filterApplied = !shown || normalizeText(shown.getAttribute('title') || shown.textContent) === normalizeText(opt.text);
+        if (!filterApplied) addLog('Aviso: o valor do <select> mudou, mas o campo visual não refletiu.', 'warning');
+      } else {
+        addLog('Aviso: opção "Não" não encontrada no campo. Opções: ' + Array.from(selectEl.options).map((o) => o.text).join(' | '), 'warning');
+      }
+    } else {
+      addLog('Aviso: campo "Situação do voto" não localizado.', 'warning');
+    }
+
+    let searchBtn = document.querySelector('input[name$=":btPesq"]');
+    if (!searchBtn) {
+      searchBtn = Array.from(document.querySelectorAll('input[type="button"], input[type="submit"], button'))
+        .find((b) => normalizeText(b.value || b.innerText) === 'pesquisar') || null;
+    }
+    if (searchBtn) {
+      addLog('Clicando em PESQUISAR...', 'info');
+      const first = rowsEl()[0];
+      realClick(searchBtn);
+      await waitRerender(first);
+    } else {
+      addLog('Aviso: botão PESQUISAR não encontrado.', 'warning');
+    }
+    return filterApplied;
+  }
+
+  // ======================================================================
+  // LOOP DE VOTAÇÃO
+  // ======================================================================
+
+  async function loadConfig() {
+    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+      try {
+        const data = await chrome.storage.local.get(null);
+        ['trustedRelatores', 'delayVoteMs', 'pauseBatchMs', 'batchSize', 'maxVotos', 'maxPaginas', 'aplicarFiltroNao', 'exigirOrgaoNaLista', 'confirmarAntes']
+          .forEach((k) => { if (data[k] !== undefined) config[k] = data[k]; });
+        if (Array.isArray(data.pje_voted_records)) {
+          state.votedRecords = data.pje_voted_records;
+        }
+      } catch (e) { /* ignora */ }
+    }
+  }
+
+  function saveVotedRecords() {
+    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+      chrome.storage.local.set({ pje_voted_records: state.votedRecords });
+    }
+  }
+
+  function registerVotedRecord(rec) {
+    if (!rec || !rec.processNum) return;
+    const idx = state.votedRecords.findIndex((r) => r.processNum === rec.processNum);
+    if (idx >= 0) {
+      state.votedRecords[idx] = rec;
+    } else {
+      state.votedRecords.unshift(rec);
+    }
+    saveVotedRecords();
+    updateUiVotedTab();
+    updateRelatoresExportDropdown();
+  }
+
+  function clearVotedRecords() {
+    if (confirm('Deseja realmente limpar o histórico de processos votados gravados para relatório?')) {
+      state.votedRecords = [];
+      saveVotedRecords();
+      updateUiVotedTab();
+      updateRelatoresExportDropdown();
+      addLog('Histórico de processos votados foi limpo.', 'info');
+    }
+  }
+
+  function getVotedRecordsForExport(selectedRelator = 'ALL') {
+    let list = [...state.votedRecords];
+
+    // Se estiver vazio e estivermos na tela de sessão com processos já votados, extrai das linhas com "Remover voto"
+    if (list.length === 0) {
+      const rows = document.querySelectorAll('#relprocs\\:tb > tr');
+      rows.forEach((tr) => {
+        if (hasMenu(tr, 'Remover voto')) {
+          const det = parseRow(tr);
+          list.push({
+            processNum: det.processNum,
+            relatorName: det.relatorName || 'Não identificado',
+            orgaoName: det.orgaoName || '',
+            voto: 'Acompanha o relator',
+            timestamp: new Date().toISOString(),
+            dataHoraFormatada: new Date().toLocaleString('pt-BR'),
+            data: new Date().toLocaleDateString('pt-BR'),
+            hora: new Date().toLocaleTimeString('pt-BR'),
+            pagina: currentPageNumber() || 1
+          });
+        }
+      });
+    }
+
+    if (selectedRelator && selectedRelator !== 'ALL') {
+      const normSel = stripTitulo(selectedRelator);
+      list = list.filter((r) => {
+        const nr = stripTitulo(r.relatorName);
+        return nr === normSel || nr.includes(normSel) || normSel.includes(nr);
+      });
+    }
+    return list;
+  }
+
+  async function gate() {
+    while (state.isPaused && !state.shouldStop) {
+      syncStatus('paused');
+      await sleep(500);
+    }
+    if (!state.shouldStop) syncStatus('running');
+    return !state.shouldStop;
+  }
+
+  // Decide o que fazer com a linha. Regra: o voto só é dado se o RELATOR e (por padrão) também o
+  // ÓRGÃO JULGADOR (nome em maiúsculas do placar) estiverem na lista de confiança.
+  function classify(det) {
+    if (det.isNotVoter) return { skip: true, kind: 'rel', badge: '⏭ Não Votante', msg: 'não votante nesta turma' };
+    if (det.isAlreadyVoted) return { skip: true, kind: 'already' };
+    if (det.manualReason) return { skip: true, kind: 'crit', badge: `⚠ ${det.manualReason}`, msg: `pulado (${det.manualReason})` };
+    if (!det.relatorName) return { skip: true, kind: 'crit', badge: '⚠ Relator não identificado', msg: 'relator não identificado; pulado' };
+    if (!matchTrustedRelator(det.relatorName)) {
+      return { skip: true, kind: 'rel', badge: '⏭ Outro Relator', msg: `relator "${det.relatorName}" fora da lista de confiança` };
+    }
+    if (config.exigirOrgaoNaLista) {
+      if (!det.orgaoName) return { skip: true, kind: 'crit', badge: '⚠ Órgão não identificado', msg: 'órgão julgador não identificado; pulado' };
+      if (!matchTrustedRelator(det.orgaoName)) {
+        return { skip: true, kind: 'rel', badge: '⏭ Órgão fora da lista', msg: `órgão julgador "${det.orgaoName}" fora da lista de confiança (relator: ${det.relatorName})` };
+      }
+    }
+    if (!det.hasVoteItem) return { skip: true, kind: 'crit', badge: '⚠ Sem opção de voto', msg: 'item "Acompanha o relator" não existe nesta linha; pulado' };
+    return { skip: false };
+  }
+
+  function applySkip(c, det, tr) {
+    if (c.kind === 'already') {
+      markRow(tr, 'already', '✔ Já Votado');
+      state.counters.alreadyVoted++;
+    } else {
+      markRow(tr, c.kind === 'crit' ? 'warning' : 'skipped', c.badge);
+      addLog(`Processo ${det.processNum}: ${c.msg}.`, c.kind === 'crit' ? 'warning' : 'info', det.processNum, det.relatorName);
+      if (c.kind === 'crit') state.counters.skippedCriteria++; else state.counters.skippedRelator++;
+    }
+    syncCounters();
+  }
+
+  // Confirmação humana antes de cada página de votos
+  let planResolver = null;
+  function askConfirm(plano, pagina) {
+    const resumo = {};
+    plano.forEach((p) => { const k = `${p.relatorName} | órgão: ${p.orgaoName || '-'}`; resumo[k] = (resumo[k] || 0) + 1; });
+    const plan = {
+      pagina,
+      total: plano.length,
+      grupos: Object.entries(resumo).map(([nome, n]) => ({ nome, n })),
+      processos: plano.slice(0, 40).map((p) => p.processNum)
+    };
+    return new Promise((resolve) => {
+      let t = null;
+      const done = (v) => { if (planResolver === done) planResolver = null; clearTimeout(t); resolve(v); };
+      t = setTimeout(() => done(false), 5 * 60 * 1000); // sem resposta em 5 min = cancela
+      planResolver = done;
+      if (IS_TOP) showConfirmUi(plan); else toTop({ kind: 'PLAN', plan });
+    });
+  }
+
+  async function startVotingSession() {
+    if (state.isRunning) return;
+    await loadConfig();
+
+    state.isRunning = true;
+    state.isPaused = false;
+    state.shouldStop = false;
+    state.currentBatchCount = 0;
+    state.counters = { voted: 0, skippedCriteria: 0, skippedRelator: 0, alreadyVoted: 0 };
+    syncCounters();
+    syncStatus('running');
+
+    let falhasSeguidas = 0;
+
+    try {
+      if (config.aplicarFiltroNao) await applyFilterProferiVotoNao();
+
+      const tem = await waitFor(() => rowsEl().length, 15000);
+      if (!tem) {
+        addLog('Nenhum processo encontrado: a tabela #relprocs:tb está vazia ou ausente.', 'warning');
+        return;
+      }
+
+      for (let pagina = 1; pagina <= config.maxPaginas && !state.shouldStop; pagina++) {
+        const pids = rowsEl().map(pidOf).filter(Boolean);
+        addLog(`Página ${pagina}: ${pids.length} processo(s).`, 'info');
+
+        if (config.confirmarAntes) {
+          const plano = pids
+            .map((pid) => { const r = findRowByPid(pid); if (!r) return null; const d = parseRow(r); return classify(d).skip ? null : d; })
+            .filter(Boolean);
+          if (plano.length) {
+            addLog(`Página ${pagina}: ${plano.length} voto(s) aguardando a sua confirmação no painel.`, 'warning');
+            playBeep('warning');
+            const ok = await askConfirm(plano, pagina);
+            if (!ok) { addLog('Votação cancelada na confirmação (ou sem resposta em 5 min).', 'warning'); state.shouldStop = true; break; }
+          }
+        }
+
+        for (const pid of pids) {
+          if (!(await gate())) { addLog('Operação interrompida (Parar/Esc).', 'warning'); break; }
+
+          if (state.counters.voted >= config.maxVotos) {
+            addLog(`Limite de ${config.maxVotos} votos por execução atingido.`, 'warning');
+            state.shouldStop = true;
+            break;
+          }
+
+          const halt = checkEmergencyHalt();
+          if (halt) {
+            addLog(`PARADA DE EMERGÊNCIA: detectado "${halt}".`, 'error');
+            playBeep('error');
+            state.shouldStop = true;
+            break;
+          }
+
+          const tr = findRowByPid(pid); // a tabela é re-renderizada: sempre buscar de novo
+          if (!tr) { addLog(`Processo (id ${pid}) não está mais na tabela; ignorado.`, 'warning'); continue; }
+          const det = parseRow(tr);
+
+          const c = classify(det);
+          if (c.skip) { applySkip(c, det, tr); continue; }
+
+          // Elegível
+          if (config.autoScroll) tr.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          markRow(tr, 'processing');
+          addLog(`Votando: ${det.processNum} (Relator: ${det.relatorName} | Órgão: ${det.orgaoName})...`, 'info', det.processNum, det.relatorName);
+
+          clickAcompanha(tr);
+
+          // Confirma: após o A4J, a linha passa a ter "Remover voto"
+          const confirmado = await waitFor(() => {
+            const r = findRowByPid(pid);
+            return r && hasMenu(r, 'Remover voto');
+          }, 12000, 250);
+
+          const trAgora = findRowByPid(pid);
+          if (confirmado) {
+            falhasSeguidas = 0;
+            state.counters.voted++;
+            state.currentBatchCount++;
+            if (trAgora) markRow(trAgora, 'voted', '✓ Votado: Acompanha o Relator');
+            addLog(`✓ Voto registrado: ${det.processNum}`, 'success', det.processNum, det.relatorName);
+            playBeep('success');
+            syncCounters();
+
+            const voteRecord = {
+              processNum: det.processNum,
+              relatorName: det.relatorName || 'Não identificado',
+              orgaoName: det.orgaoName || '',
+              voto: 'Acompanha o relator',
+              timestamp: new Date().toISOString(),
+              dataHoraFormatada: new Date().toLocaleString('pt-BR'),
+              data: new Date().toLocaleDateString('pt-BR'),
+              hora: new Date().toLocaleTimeString('pt-BR'),
+              pagina: currentPageNumber() || 1
+            };
+            if (IS_TOP) {
+              registerVotedRecord(voteRecord);
+            } else {
+              toTop({ kind: 'VOTED_RECORD', record: voteRecord });
+            }
+
+            await sleep(config.delayVoteMs);
+            if (state.currentBatchCount % config.batchSize === 0) {
+              addLog(`Pausa de ${(config.pauseBatchMs / 1000).toFixed(1)}s (lote de ${config.batchSize}).`, 'info');
+              await sleep(config.pauseBatchMs);
+            }
+          } else {
+            falhasSeguidas++;
+            if (trAgora) markRow(trAgora, 'warning', '⚠ Voto não confirmado');
+            addLog(`Processo ${det.processNum}: o voto NÃO foi confirmado (a linha não passou a ter "Remover voto"). Verifique manualmente.`, 'warning', det.processNum, det.relatorName);
+            playBeep('warning');
+            if (falhasSeguidas >= 3) {
+              addLog('3 falhas seguidas de confirmação: parando por segurança.', 'error');
+              playBeep('error');
+              state.shouldStop = true;
+              break;
+            }
+          }
+          await sleep(300);
+        }
+
+        if (state.shouldStop) break;
+
+        const atual = currentPageNumber() || pagina;
+        const next = findNextPageCell(atual);
+        if (!next) { addLog(`Sem próxima página após a ${atual}.`, 'info'); break; }
+        const primeiro = pids[0];
+        addLog(`Avançando para a página ${atual + 1}...`, 'info');
+        realClick(next);
+        const mudou = await waitFor(() => {
+          const r = rowsEl();
+          return r.length && pidOf(r[0]) !== primeiro;
+        }, 15000, 250);
+        if (!mudou) { addLog('A tabela não mudou ao avançar de página; encerrando.', 'warning'); break; }
+        await sleep(600);
+      }
+
+      addLog(`Sessão finalizada! Votados com sucesso: ${state.counters.voted} | Pulados: ${state.counters.skippedCriteria + state.counters.skippedRelator} | Já votados: ${state.counters.alreadyVoted}`, 'success');
+      playSennaVictoryTheme();
+      toTop({ kind: 'SOUND', sound: 'victory' });
+    } catch (err) {
+      console.error('[PJe Voto Auto] Erro:', err);
+      addLog(`Erro inesperado: ${err.message}`, 'error');
+      playBeep('error');
+    } finally {
+      state.isRunning = false;
+      state.isPaused = false;
+      syncStatus('idle');
+    }
+  }
+
+  function pauseAutomation() {
+    if (!state.isRunning) return;
+    state.isPaused = !state.isPaused;
+    syncStatus(state.isPaused ? 'paused' : 'running');
+    addLog(state.isPaused ? 'Automação pausada.' : 'Automação retomada.', 'info');
+  }
+
+  function stopAutomation() {
+    if (!state.isRunning) return;
+    state.shouldStop = true;
+    state.isPaused = false;
+    if (planResolver) planResolver(false);
+    syncStatus('stopped');
+    addLog('Comando de parada recebido. Encerrando...', 'warning');
+  }
+
+  function executeInspect() {
+    addLog('--- INSPEÇÃO DA TELA DA SESSÃO ---', 'info');
+    const sel = document.querySelector('select[id$="situacaoVotoDecoration:situacaoVoto"]') || document.querySelector('select[id*="situacaoVoto"]');
+    addLog(sel ? `✓ Campo "Situação do voto" encontrado (valor atual: "${sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text : ''}").` : '⚠ Campo "Situação do voto" não encontrado.', sel ? 'success' : 'warning');
+    const btn = document.querySelector('input[name$=":btPesq"]');
+    addLog(btn ? '✓ Botão PESQUISAR encontrado.' : '⚠ Botão PESQUISAR não encontrado.', btn ? 'success' : 'warning');
+    const rows = rowsEl();
+    if (!rows.length) { addLog('⚠ Nenhuma linha em #relprocs:tb.', 'warning'); return; }
+    const parsed = rows.map(parseRow);
+    const cls = parsed.map((p) => ({ p, c: classify(p) }));
+    addLog(`✓ ${rows.length} linha(s). Já votadas ("Remover voto"): ${parsed.filter((p) => p.isAlreadyVoted).length}.`, 'success');
+    const elegiveis = cls.filter((x) => !x.c.skip);
+    addLog(`Elegíveis para voto agora (relator E órgão na lista): ${elegiveis.length}.`, 'info');
+    const grupos = {};
+    elegiveis.forEach(({ p }) => { const k = `${p.relatorName} | órgão: ${p.orgaoName}`; grupos[k] = (grupos[k] || 0) + 1; });
+    Object.entries(grupos).forEach(([k, n]) => addLog(`  • ${n}× ${k}`, 'info'));
+    const barrados = cls.filter((x) => x.c.skip && x.c.kind === 'rel' && !x.p.isNotVoter && matchTrustedRelator(x.p.relatorName));
+    if (barrados.length) addLog(`⚠ ${barrados.length} processo(s) com relator na lista mas ÓRGÃO fora da lista (NÃO serão votados).`, 'warning');
+    parsed.slice(0, 3).forEach((p, i) => {
+      addLog(`[#${i + 1}] ${p.processNum} | Relator: "${p.relatorName || 'não identificado'}" | Órgão: "${p.orgaoName || 'não identificado'}" | Votaria: ${classify(p).skip ? 'NÃO' : 'SIM'}`, 'info');
+    });
+    const pg = currentPageNumber();
+    addLog(`Paginador: página atual ${pg || '?'}; próxima ${pg && findNextPageCell(pg) ? 'disponível' : 'indisponível'}.`, 'info');
+  }
+
+  // Esc = parada de emergência (em qualquer frame)
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (IS_TOP) sendCmd('STOP'); else stopAutomation();
+    }
+  }, true);
+
+  // ======================================================================
+  // PAINEL FLUTUANTE (SOMENTE NO FRAME PRINCIPAL)
+  // ======================================================================
+
+  function buildFloatingWidget() {
+    if (document.getElementById('pje-voto-root')) return;
+
+    const root = document.createElement('div');
+    root.id = 'pje-voto-root';
+    // Estático (sem dados vindos da página): seguro usar innerHTML aqui
+    root.innerHTML = `
+      <div class="pje-floating-card" id="pje-card">
+        <div class="pje-card-header" id="pje-drag-handle" title="Arraste para mover o painel">
+          <div class="pje-header-title">
+            <span class="pje-header-icon">⚖️</span>
+            <span>PJe Voto Auto <small style="font-size:10px; color:#38bdf8; font-weight:normal;">v${VERSION} TJBA</small></span>
+          </div>
+          <div class="pje-header-actions">
+            <button class="pje-btn-icon" id="pje-btn-minimize" title="Minimizar painel">─</button>
+          </div>
+        </div>
+        <div class="pje-status-banner">
+          <div class="pje-status-indicator">
+            <div class="pje-status-dot idle" id="pje-status-dot"></div>
+            <span id="pje-status-text">Pronto para iniciar</span>
+          </div>
+          <div class="pje-profile-tag">Des. Raimundo Nonato</div>
+        </div>
+        <div class="pje-counters-grid">
+          <div class="pje-counter-item"><div class="pje-counter-val voted" id="cnt-voted">0</div><div class="pje-counter-lbl">Votados</div></div>
+          <div class="pje-counter-item"><div class="pje-counter-val skipped-crit" id="cnt-crit">0</div><div class="pje-counter-lbl">Atenção</div></div>
+          <div class="pje-counter-item"><div class="pje-counter-val skipped-rel" id="cnt-rel">0</div><div class="pje-counter-lbl">Outro Rel.</div></div>
+          <div class="pje-counter-item"><div class="pje-counter-val already" id="cnt-already">0</div><div class="pje-counter-lbl">Já Votados</div></div>
+        </div>
+        <div id="pje-confirm" style="display:none; margin:8px 12px; padding:10px; border:2px solid #f59e0b; border-radius:8px; background:rgba(245,158,11,.12); font-size:12px; line-height:1.4;"></div>
+        <div class="pje-actions-container">
+          <button class="pje-btn pje-btn-primary" id="pje-btn-start-session" style="font-size:13.5px; padding:11px; font-weight:bold; letter-spacing:0.3px; background:linear-gradient(135deg, #0284c7, #0369a1); border:none; box-shadow:0 3px 10px rgba(2,132,199,0.4);" title="Filtra 'Situação do voto = Não', pesquisa e vota nesta sessão">
+            ▶ VOTAR NESTA SESSÃO
+          </button>
+          <div class="pje-btn-group-primary" style="margin-top:6px; display:flex; gap:6px;">
+            <button class="pje-btn pje-btn-pause" id="pje-btn-pause" style="flex:1;" disabled>⏸ Pausar</button>
+            <button class="pje-btn pje-btn-stop" id="pje-btn-stop" style="flex:1;" disabled>⏹ Parar (Esc)</button>
+          </div>
+        </div>
+        <div class="pje-tabs-header">
+          <button class="pje-tab-btn active" data-tab="logs">📋 Histórico</button>
+          <button class="pje-tab-btn" data-tab="votos">✓ Votados <span class="pje-tab-badge" id="cnt-tab-votos">0</span></button>
+          <button class="pje-tab-btn" data-tab="relatores">⚖️ Relatores</button>
+        </div>
+        <div class="pje-tab-content" id="tab-logs">
+          <div class="pje-log-list" id="pje-logs-container">
+            <div class="pje-log-item info">Versão ${VERSION} ativa. Abra uma sessão e clique em "▶ VOTAR NESTA SESSÃO".</div>
+          </div>
+        </div>
+        <div class="pje-tab-content" id="tab-votos" style="display: none;">
+          <div class="pje-votos-header-bar">
+            <span class="pje-votos-header-lbl">Filtrar por Desembargador:</span>
+            <button class="pje-btn-clear" id="pje-btn-clear-votos" title="Limpar histórico de processos votados">🗑 Limpar lista</button>
+          </div>
+          <div class="pje-votos-select-container">
+            <select class="pje-select-full" id="pje-filter-votos-view" title="Filtrar processos exibidos por Desembargador">
+              <option value="ALL">Todos os Desembargadores (Agrupado)</option>
+            </select>
+          </div>
+          <div class="pje-voted-list" id="pje-voted-container">
+            <div class="pje-empty-state">Nenhum processo votado registrado nesta sessão.</div>
+          </div>
+          <div class="pje-votos-actions">
+            <button class="pje-btn-excel-tab" id="pje-btn-export-excel-tab" title="Baixar relatório formatado em Excel (.xls)">
+              📊 Baixar Planilha Excel (.xls)
+            </button>
+            <button class="pje-btn-csv-tab" id="pje-btn-export-csv-tab" title="Baixar em CSV">
+              📥 CSV
+            </button>
+          </div>
+        </div>
+        <div class="pje-tab-content" id="tab-relatores" style="display: none;">
+          <div class="pje-relatores-list" id="pje-relatores-container"></div>
+          <div class="pje-add-relator-row">
+            <input type="text" class="pje-input" id="pje-new-relator" placeholder="Nome do Desembargador..." />
+            <button class="pje-btn pje-btn-secondary" id="pje-btn-add-relator">+ Adicionar</button>
+          </div>
+        </div>
+        <div class="pje-card-footer">
+          <span class="pje-footer-hint">Parada de emergência: pressione <b>Esc</b></span>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <span class="pje-footer-court-tag">TJBA 2º Grau</span>
+            <span class="pje-resize-handle" title="Arraste pelo canto para redimensionar (largura e altura)">⤡</span>
+          </div>
+        </div>
+      </div>
+      <div class="pje-minibar" id="pje-minibar" title="Clique para expandir o painel">
+        <span class="pje-status-dot idle" id="pje-mini-dot"></span>
+        <span class="pje-minibar-text" id="pje-mini-text">⚖️ PJe Voto: Pronto</span>
+      </div>
+    `;
+    document.body.appendChild(root);
+    setupWidgetEvents();
+    setupDraggableCard();
+    renderRelatoresList();
+  }
+
+  function setupDraggableCard() {
+    const handle = document.getElementById('pje-drag-handle');
+    const minibar = document.getElementById('pje-minibar');
+    const root = document.getElementById('pje-voto-root');
+    if (!root) return;
+
+    let isDragging = false, startX = 0, startY = 0, initialLeft = 0, initialTop = 0;
+    let didMove = false;
+
+    function startDrag(e) {
+      if (e.target.closest('button') || e.target.closest('select') || e.target.closest('input')) return;
+      isDragging = true;
+      didMove = false;
+      startX = e.clientX;
+      startY = e.clientY;
+      const rect = root.getBoundingClientRect();
+      initialLeft = rect.left;
+      initialTop = rect.top;
+      root.style.right = 'auto';
+      root.style.left = initialLeft + 'px';
+      root.style.top = initialTop + 'px';
+      e.preventDefault();
+    }
+
+    if (handle) handle.addEventListener('mousedown', startDrag);
+    if (minibar) {
+      minibar.addEventListener('mousedown', startDrag);
+      minibar.addEventListener('click', (e) => {
+        if (didMove) {
+          e.stopImmediatePropagation();
+        }
+      });
+    }
+
+    window.addEventListener('mousemove', (e) => {
+      if (!isDragging) return;
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
+        didMove = true;
+      }
+      const card = document.getElementById('pje-card');
+      const isCardVisible = card && !card.classList.contains('pje-minimized') && card.style.display !== 'none';
+      const panelWidth = isCardVisible ? (card.offsetWidth || 410) : 180;
+      root.style.left = Math.max(10, Math.min(window.innerWidth - panelWidth, initialLeft + dx)) + 'px';
+      root.style.top = Math.max(10, Math.min(window.innerHeight - 50, initialTop + dy)) + 'px';
+    });
+
+    window.addEventListener('mouseup', () => { isDragging = false; });
+  }
+
+  function setupWidgetEvents() {
+    const $ = (id) => document.getElementById(id);
+    const card = $('pje-card');
+    const minibar = $('pje-minibar');
+    const root = $('pje-voto-root');
+
+    function minimizePanel() {
+      if (!card || !minibar) return;
+      card.classList.add('pje-minimized');
+      card.setAttribute('data-minimized', 'true');
+      card.style.setProperty('display', 'none', 'important');
+      minibar.classList.add('pje-visible');
+      minibar.setAttribute('data-visible', 'true');
+      minibar.style.setProperty('display', 'inline-flex', 'important');
+    }
+
+    function restorePanel() {
+      if (!card || !minibar) return;
+      card.classList.remove('pje-minimized');
+      card.removeAttribute('data-minimized');
+      card.style.setProperty('display', 'flex', 'important');
+      card.style.setProperty('flex-direction', 'column', 'important');
+      minibar.classList.remove('pje-visible');
+      minibar.removeAttribute('data-visible');
+      minibar.style.setProperty('display', 'none', 'important');
+
+      // Garante que o painel caiba na tela horizontalmente se a janela foi redimensionada
+      if (root && root.style.left && root.style.left !== 'auto') {
+        const curLeft = parseFloat(root.style.left);
+        const maxLeft = Math.max(10, window.innerWidth - 410);
+        if (curLeft > maxLeft) {
+          root.style.left = maxLeft + 'px';
+        }
+      }
+    }
+
+    $('pje-btn-start-session').addEventListener('click', () => { updateUiStatus('running'); sendCmd('START'); });
+    $('pje-btn-pause').addEventListener('click', () => sendCmd('PAUSE'));
+    $('pje-btn-stop').addEventListener('click', () => sendCmd('STOP'));
+    $('pje-btn-export-excel-footer')?.addEventListener('click', () => exportExcelReport());
+    $('pje-btn-export-excel-tab')?.addEventListener('click', () => exportExcelReport());
+    $('pje-btn-export-csv-tab')?.addEventListener('click', exportCsvReport);
+    $('pje-btn-clear-votos')?.addEventListener('click', clearVotedRecords);
+    $('pje-filter-votos-view')?.addEventListener('change', updateUiVotedTab);
+
+    $('pje-btn-minimize').addEventListener('click', (e) => {
+      e.stopPropagation();
+      minimizePanel();
+    });
+    minibar.addEventListener('click', () => {
+      restorePanel();
+    });
+
+    $('pje-btn-add-relator').addEventListener('click', () => {
+      const input = $('pje-new-relator');
+      const val = input.value.trim();
+      if (val && !config.trustedRelatores.includes(val)) {
+        config.trustedRelatores.push(val);
+        input.value = '';
+        renderRelatoresList();
+        saveConfig();
+        updateRelatoresExportDropdown();
+        addLog(`✓ Relator adicionado à lista: ${val}`, 'success');
+      }
+    });
+
+    const tabs = document.querySelectorAll('.pje-tab-btn');
+    tabs.forEach((tab) => {
+      tab.addEventListener('click', () => {
+        tabs.forEach((t) => t.classList.remove('active'));
+        tab.classList.add('active');
+        const target = tab.getAttribute('data-tab');
+        $('tab-logs').style.display = target === 'logs' ? 'flex' : 'none';
+        $('tab-votos').style.display = target === 'votos' ? 'flex' : 'none';
+        $('tab-relatores').style.display = target === 'relatores' ? 'flex' : 'none';
+      });
+    });
+  }
+
+  function updateUiVotedTab() {
+    const badge = document.getElementById('cnt-tab-votos');
+    if (badge) badge.textContent = state.votedRecords.length;
+
+    const container = document.getElementById('pje-voted-container');
+    if (!container) return;
+
+    const filterVal = document.getElementById('pje-filter-votos-view')?.value || 'ALL';
+    let list = state.votedRecords;
+    if (filterVal !== 'ALL') {
+      const normFilter = normalizeText(filterVal);
+      list = list.filter((r) => {
+        const nr = normalizeText(r.relatorName);
+        return nr === normFilter || nr.includes(normFilter) || normFilter.includes(nr);
+      });
+    }
+
+    if (list.length === 0) {
+      container.innerHTML = `
+        <div style="color:#94a3b8; font-size:11px; text-align:center; padding:16px 8px;">
+          ${state.votedRecords.length === 0 ? 'Nenhum processo votado registrado nesta sessão.' : 'Nenhum processo para este filtro.'}
+        </div>`;
+      return;
+    }
+
+    container.innerHTML = '';
+    list.slice(0, 50).forEach((rec) => {
+      const item = document.createElement('div');
+      item.className = 'pje-voted-item';
+
+      const topRow = document.createElement('div');
+      topRow.className = 'pje-voted-row-top';
+      const cnj = document.createElement('span');
+      cnj.className = 'pje-voted-cnj';
+      cnj.textContent = rec.processNum;
+      const time = document.createElement('span');
+      time.className = 'pje-voted-time';
+      time.textContent = `${rec.data} ${rec.hora}`;
+      topRow.appendChild(cnj);
+      topRow.appendChild(time);
+
+      const bottomRow = document.createElement('div');
+      bottomRow.className = 'pje-voted-row-bottom';
+      const rel = document.createElement('span');
+      rel.className = 'pje-voted-relator';
+      rel.title = rec.relatorName;
+      rel.textContent = rec.relatorName + (rec.orgaoName ? ` (${rec.orgaoName})` : '');
+      const tag = document.createElement('span');
+      tag.className = 'pje-voted-tag';
+      tag.textContent = rec.voto || 'Acompanha o relator';
+      bottomRow.appendChild(rel);
+      bottomRow.appendChild(tag);
+
+      item.appendChild(topRow);
+      item.appendChild(bottomRow);
+      container.appendChild(item);
+    });
+  }
+
+  function formatJudgeName(name) {
+    if (!name) return '';
+    const clean = stripTitulo(name);
+    const formatted = clean.toLowerCase().split(' ')
+      .map((w) => ['de', 'da', 'do', 'dos', 'das', 'e'].includes(w) ? w : (w.charAt(0).toUpperCase() + w.slice(1)))
+      .join(' ');
+    return `Des. ${formatted}`;
+  }
+
+  function updateRelatoresExportDropdown() {
+    const sel = document.getElementById('pje-filter-votos-view');
+    if (!sel) return;
+
+    // Deduplica usando stripTitulo para que variações (com e sem Des.) se unifiquem
+    const map = new Map();
+
+    state.votedRecords.forEach((r) => {
+      const raw = r.relatorName;
+      if (!raw || raw === 'Não identificado') return;
+      const key = stripTitulo(raw);
+      if (!key) return;
+      if (!map.has(key)) {
+        map.set(key, { name: formatJudgeName(raw), count: 0 });
+      }
+      map.get(key).count++;
+    });
+
+    // Se ainda não houve votos, usa os relatores configurados (sem duplicatas)
+    if (map.size === 0) {
+      config.trustedRelatores.forEach((n) => {
+        const key = stripTitulo(n);
+        if (!key || map.has(key)) return;
+        map.set(key, { name: formatJudgeName(n), count: 0 });
+      });
+    }
+
+    const curVal = sel.value;
+    sel.innerHTML = '<option value="ALL">Todos os Desembargadores (Agrupado)</option>';
+
+    const sorted = Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
+    sorted.forEach((item) => {
+      const opt = document.createElement('option');
+      opt.value = item.name;
+      opt.textContent = item.count > 0 ? `${item.name} (${item.count})` : item.name;
+      sel.appendChild(opt);
+    });
+
+    if (curVal && Array.from(sel.options).some((o) => o.value === curVal)) {
+      sel.value = curVal;
+    }
+  }
+
+  function escapeXml(unsafe) {
+    if (unsafe == null) return '';
+    return String(unsafe)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&apos;');
+  }
+
+  function exportExcelReport(relatorFiltro) {
+    const selected = relatorFiltro || document.getElementById('pje-filter-votos-view')?.value || 'ALL';
+    const records = getVotedRecordsForExport(selected);
+
+    if (!records || records.length === 0) {
+      alert('Nenhum processo votado registrado para exportar no filtro selecionado.');
+      return;
+    }
+
+    const dataHoraGeracao = new Date().toLocaleString('pt-BR');
+    const tituloRelatorio = selected === 'ALL'
+      ? 'Relatório de Processos Votados por Desembargador'
+      : `Relatório de Processos Votados - Desembargador(a): ${selected}`;
+
+    // Agrupar processos por Desembargador
+    const grupos = new Map();
+    records.forEach((r) => {
+      const rel = r.relatorName || 'Não Informado';
+      if (!grupos.has(rel)) grupos.set(rel, []);
+      grupos.get(rel).push(r);
+    });
+
+    const relatoresOrdenados = Array.from(grupos.keys()).sort();
+
+    // Resumo Estatístico por Desembargador
+    let resumoHtml = '';
+    if (selected === 'ALL' || relatoresOrdenados.length > 1) {
+      resumoHtml = `
+        <table style="border-collapse:collapse; width:100%; margin-bottom:25px; font-family:Calibri,Arial,sans-serif;">
+          <thead>
+            <tr>
+              <th colspan="4" style="background-color:#1e293b; color:#f8fafc; font-size:12pt; text-align:left; padding:8px; border:1px solid #334155;">
+                📊 RESUMO CONSOLIDADO POR DESEMBARGADOR(A)
+              </th>
+            </tr>
+            <tr style="background-color:#0284c7; color:#ffffff; font-weight:bold;">
+              <th style="border:1px solid #0369a1; padding:6px 10px; text-align:left;">Desembargador(a) Relator(a)</th>
+              <th style="border:1px solid #0369a1; padding:6px 10px; text-align:center; width:140px;">Processos Votados</th>
+              <th style="border:1px solid #0369a1; padding:6px 10px; text-align:center; width:120px;">% do Total</th>
+              <th style="border:1px solid #0369a1; padding:6px 10px; text-align:left;">Órgão Julgador</th>
+            </tr>
+          </thead>
+          <tbody>
+      `;
+
+      const totalVotos = records.length;
+      relatoresOrdenados.forEach((nomeRel, idx) => {
+        const procs = grupos.get(nomeRel);
+        const orgaos = Array.from(new Set(procs.map((p) => p.orgaoName).filter(Boolean))).join(', ') || '-';
+        const perc = ((procs.length / totalVotos) * 100).toFixed(1) + '%';
+        const bg = idx % 2 === 0 ? '#ffffff' : '#f8fafc';
+        resumoHtml += `
+          <tr style="background-color:${bg};">
+            <td style="border:1px solid #cbd5e1; padding:6px 10px; font-weight:bold; color:#0f172a;">${escapeXml(nomeRel)}</td>
+            <td style="border:1px solid #cbd5e1; padding:6px 10px; text-align:center; font-weight:bold; color:#0284c7;">${procs.length}</td>
+            <td style="border:1px solid #cbd5e1; padding:6px 10px; text-align:center;">${perc}</td>
+            <td style="border:1px solid #cbd5e1; padding:6px 10px; color:#475569;">${escapeXml(orgaos)}</td>
+          </tr>
+        `;
+      });
+
+      resumoHtml += `
+          <tr style="background-color:#f1f5f9; font-weight:bold; font-size:11.5pt;">
+            <td style="border:1px solid #94a3b8; padding:8px 10px; text-align:left;">TOTAL GERAL</td>
+            <td style="border:1px solid #94a3b8; padding:8px 10px; text-align:center; color:#0369a1;">${totalVotos}</td>
+            <td style="border:1px solid #94a3b8; padding:8px 10px; text-align:center;">100%</td>
+            <td style="border:1px solid #94a3b8; padding:8px 10px;">-</td>
+          </tr>
+        </tbody>
+      </table>
+      `;
+    }
+
+    // Tabela Detalhada com Processo, Desembargador(a), Data que votou e Voto
+    let detalhesHtml = `
+      <table style="border-collapse:collapse; width:100%; font-family:Calibri,Arial,sans-serif;">
+        <thead>
+          <tr>
+            <th colspan="7" style="background-color:#1e293b; color:#f8fafc; font-size:12pt; text-align:left; padding:8px; border:1px solid #334155;">
+              📑 DETALHAMENTO DOS PROCESSOS VOTADOS
+            </th>
+          </tr>
+          <tr style="background-color:#0284c7; color:#ffffff; font-weight:bold;">
+            <th style="border:1px solid #0369a1; padding:6px 8px; width:45px; text-align:center;">#</th>
+            <th style="border:1px solid #0369a1; padding:6px 10px; width:230px; text-align:center;">Processo (CNJ)</th>
+            <th style="border:1px solid #0369a1; padding:6px 10px; text-align:left;">Nome do Desembargador(a)</th>
+            <th style="border:1px solid #0369a1; padding:6px 10px; text-align:left;">Órgão Julgador</th>
+            <th style="border:1px solid #0369a1; padding:6px 10px; width:110px; text-align:center;">Data que Votou</th>
+            <th style="border:1px solid #0369a1; padding:6px 10px; width:90px; text-align:center;">Hora</th>
+            <th style="border:1px solid #0369a1; padding:6px 10px; width:180px; text-align:center;">Voto Proferido</th>
+          </tr>
+        </thead>
+        <tbody>
+    `;
+
+    let globalIndex = 1;
+    relatoresOrdenados.forEach((nomeRel) => {
+      const procs = grupos.get(nomeRel);
+
+      detalhesHtml += `
+        <tr style="background-color:#e0f2fe;">
+          <td colspan="7" style="border:1px solid #bae6fd; padding:8px 10px; font-weight:bold; color:#0369a1; font-size:11.5pt;">
+            ⚖️ Desembargador(a): ${escapeXml(nomeRel)} <span style="font-weight:normal; font-size:10pt; color:#0c4a6e;">(${procs.length} ${procs.length === 1 ? 'processo' : 'processos'})</span>
+          </td>
+        </tr>
+      `;
+
+      procs.forEach((p, idx) => {
+        const bg = idx % 2 === 0 ? '#ffffff' : '#f8fafc';
+        detalhesHtml += `
+          <tr style="background-color:${bg};">
+            <td style="border:1px solid #cbd5e1; padding:6px 8px; text-align:center; color:#64748b;">${globalIndex++}</td>
+            <td style="border:1px solid #cbd5e1; padding:6px 10px; text-align:center; font-family:Consolas,monospace; font-weight:bold; color:#0f172a; mso-number-format:'\\@';">${escapeXml(p.processNum)}</td>
+            <td style="border:1px solid #cbd5e1; padding:6px 10px; color:#1e293b;">${escapeXml(p.relatorName)}</td>
+            <td style="border:1px solid #cbd5e1; padding:6px 10px; color:#475569;">${escapeXml(p.orgaoName || '-')}</td>
+            <td style="border:1px solid #cbd5e1; padding:6px 10px; text-align:center; mso-number-format:'dd\\/mm\\/yyyy';">${escapeXml(p.data)}</td>
+            <td style="border:1px solid #cbd5e1; padding:6px 10px; text-align:center; mso-number-format:'hh\\:mm\\:ss';">${escapeXml(p.hora)}</td>
+            <td style="border:1px solid #cbd5e1; padding:6px 10px; text-align:center; background-color:#dcfce7; color:#166534; font-weight:bold;">${escapeXml(p.voto)}</td>
+          </tr>
+        `;
+      });
+    });
+
+    detalhesHtml += `
+        </tbody>
+      </table>
+    `;
+
+    const excelDoc = `
+      <html xmlns:o="urn:schemas-microsoft-com:office:office"
+            xmlns:x="urn:schemas-microsoft-com:office:excel"
+            xmlns="http://www.w3.org/TR/REC-html40">
+      <head>
+        <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+        <!--[if gte mso 9]>
+        <xml>
+          <x:ExcelWorkbook>
+            <x:ExcelWorksheets>
+              <x:ExcelWorksheet>
+                <x:Name>Processos Votados</x:Name>
+                <x:WorksheetOptions>
+                  <x:DisplayGridlines/>
+                  <x:Selected/>
+                </x:WorksheetOptions>
+              </x:ExcelWorksheet>
+            </x:ExcelWorksheets>
+          </x:ExcelWorkbook>
+        </xml>
+        <![endif]-->
+        <style>
+          body { font-family: Calibri, Arial, sans-serif; font-size: 11pt; color: #0f172a; margin: 15px; }
+          .header-box { margin-bottom: 20px; }
+          .court-title { font-size: 14pt; font-weight: bold; color: #0f172a; }
+          .report-title { font-size: 16pt; font-weight: bold; color: #0284c7; margin-top: 4px; }
+          .meta-info { font-size: 10pt; color: #64748b; margin-top: 6px; }
+        </style>
+      </head>
+      <body>
+        <div class="header-box">
+          <div class="court-title">PODER JUDICIÁRIO - TRIBUNAL DE JUSTIÇA DO ESTADO DA BAHIA</div>
+          <div class="report-title">${escapeXml(tituloRelatorio)}</div>
+          <div class="meta-info">
+            <b>Gabinete:</b> Des. Raimundo Nonato Silva Santos &nbsp;|&nbsp;
+            <b>Gerado em:</b> ${escapeXml(dataHoraGeracao)} &nbsp;|&nbsp;
+            <b>Total de Processos:</b> ${records.length} &nbsp;|&nbsp;
+            <b>Filtro:</b> ${escapeXml(selected === 'ALL' ? 'Todos os Desembargadores' : selected)}
+          </div>
+        </div>
+        ${resumoHtml}
+        ${detalhesHtml}
+      </body>
+      </html>
+    `;
+
+    const blob = new Blob([excelDoc], { type: 'application/vnd.ms-excel;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    const sanitizedFilter = (selected === 'ALL' ? 'todos_desembargadores' : normalizeText(selected).replace(/\s+/g, '_')).slice(0, 30);
+    const timeStamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    link.download = `relatorio_votos_desembargador_${sanitizedFilter}_${timeStamp}.xls`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+
+    addLog(`✓ Relatório Excel exportado: ${records.length} processos (${selected === 'ALL' ? 'Todos os Desembargadores' : selected})`, 'success');
+  }
+
+  function exportCsvReport() {
+    const selected = document.getElementById('pje-filter-votos-view')?.value || 'ALL';
+    const records = getVotedRecordsForExport(selected);
+
+    const cell = (v) => {
+      let s = String(v == null ? '' : v);
+      if (/^[=+\-@]/.test(s)) s = "'" + s;
+      return `"${s.replace(/"/g, '""')}"`;
+    };
+
+    let csv = '';
+    let filename = '';
+
+    if (records.length > 0) {
+      const headers = ['#', 'Processo CNJ', 'Nome do Desembargador(a)', 'Órgão Julgador', 'Data do Voto', 'Hora do Voto', 'Voto Proferido', 'Status'];
+      const rows = records.map((r, i) => [
+        i + 1,
+        r.processNum || '-',
+        r.relatorName || '-',
+        r.orgaoName || '-',
+        r.data || '-',
+        r.hora || '-',
+        r.voto || 'Acompanha o relator',
+        'Registrado no PJe'
+      ].map(cell));
+      csv = '\uFEFF' + [headers.join(';'), ...rows.map((r) => r.join(';'))].join('\r\n');
+      const sanitized = (selected === 'ALL' ? 'todos_desembargadores' : normalizeText(selected).replace(/\s+/g, '_')).slice(0, 30);
+      filename = `relatorio_votos_${sanitized}_${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.csv`;
+    } else {
+      if (state.logs.length === 0) { alert('Nenhum dado ou log registrado para exportar.'); return; }
+      const headers = ['Hora', 'Tipo', 'Processo CNJ', 'Relator', 'Mensagem'];
+      const rows = state.logs.map((l) => [l.timestamp, l.type, l.processNum || '-', l.relator || '-', l.message || ''].map(cell));
+      csv = '\uFEFF' + [headers.join(';'), ...rows.map((r) => r.join(';'))].join('\r\n');
+      filename = `relatorio_logs_pje_${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.csv`;
+    }
+
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    addLog(`✓ Relatório CSV exportado: ${filename}`, 'success');
+  }
+
+  function hideConfirmUi() {
+    const b = document.getElementById('pje-confirm');
+    if (b) { b.style.display = 'none'; b.textContent = ''; }
+  }
+
+  function showConfirmUi(plan) {
+    const box = document.getElementById('pje-confirm');
+    if (!box) return;
+    const card = document.getElementById('pje-card');
+    if (card && (card.classList.contains('pje-minimized') || card.style.display === 'none')) {
+      card.classList.remove('pje-minimized');
+      card.removeAttribute('data-minimized');
+      card.style.setProperty('display', 'flex', 'important');
+      card.style.setProperty('flex-direction', 'column', 'important');
+      if (mini) {
+        mini.classList.remove('pje-visible');
+        mini.removeAttribute('data-visible');
+        mini.style.setProperty('display', 'none', 'important');
+      }
+    }
+    box.textContent = '';
+    const h = document.createElement('div');
+    h.style.fontWeight = 'bold';
+    h.textContent = `Página ${plan.pagina}: votar "Acompanha o relator" em ${plan.total} processo(s)?`;
+    box.appendChild(h);
+    plan.grupos.forEach((g) => { const l = document.createElement('div'); l.textContent = `• ${g.n}× ${g.nome}`; box.appendChild(l); });
+    const ids = document.createElement('div');
+    ids.style.cssText = 'margin-top:6px; font-size:11px; opacity:.8; word-break:break-all;';
+    ids.textContent = plan.processos.join(', ') + (plan.total > plan.processos.length ? ' …' : '');
+    box.appendChild(ids);
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex; gap:6px; margin-top:8px;';
+    const ok = document.createElement('button');
+    ok.className = 'pje-btn pje-btn-primary'; ok.style.flex = '1'; ok.textContent = '✔ Confirmar votos';
+    ok.addEventListener('click', () => { hideConfirmUi(); sendCmd('CONFIRM'); });
+    const no = document.createElement('button');
+    no.className = 'pje-btn pje-btn-stop'; no.style.flex = '1'; no.textContent = '✖ Cancelar';
+    no.addEventListener('click', () => { hideConfirmUi(); sendCmd('CANCEL'); });
+    row.appendChild(ok); row.appendChild(no); box.appendChild(row);
+    box.style.display = 'block';
+  }
+
+  function updateUiStatus(status) {
+    const dot = document.getElementById('pje-status-dot');
+    const text = document.getElementById('pje-status-text');
+    if (!dot || !text) return;
+    const miniDot = document.getElementById('pje-mini-dot');
+    const miniText = document.getElementById('pje-mini-text');
+    const btnStart = document.getElementById('pje-btn-start-session');
+    const btnPause = document.getElementById('pje-btn-pause');
+    const btnStop = document.getElementById('pje-btn-stop');
+
+    dot.className = `pje-status-dot ${status}`;
+    if (status === 'idle' || status === 'stopped') hideConfirmUi();
+    if (miniDot) miniDot.className = `pje-status-dot ${status}`;
+
+    if (status === 'running') {
+      text.textContent = 'Executando votação...';
+      if (miniText) miniText.textContent = '⚖️ Votando...';
+      if (btnStart) btnStart.disabled = true;
+      if (btnPause) { btnPause.disabled = false; btnPause.textContent = '⏸ Pausar'; }
+      if (btnStop) btnStop.disabled = false;
+    } else if (status === 'paused') {
+      text.textContent = 'Automação Pausada';
+      if (miniText) miniText.textContent = '⏸ Pausado';
+      if (btnPause) btnPause.textContent = '▶ Retomar';
+    } else {
+      text.textContent = status === 'stopped' ? 'Parado' : 'Pronto para iniciar';
+      if (miniText) miniText.textContent = '⚖️ PJe Voto: Pronto';
+      if (btnStart) btnStart.disabled = false;
+      if (btnPause) { btnPause.disabled = true; btnPause.textContent = '⏸ Pausar'; }
+      if (btnStop) btnStop.disabled = true;
+    }
+  }
+
+  function updateUiCounters() {
+    const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    set('cnt-voted', state.counters.voted);
+    set('cnt-crit', state.counters.skippedCriteria);
+    set('cnt-rel', state.counters.skippedRelator);
+    set('cnt-already', state.counters.alreadyVoted);
+  }
+
+  function updateUiLogs() {
+    const container = document.getElementById('pje-logs-container');
+    if (!container) return;
+    container.textContent = '';
+    state.logs.slice(0, 50).forEach((log) => {
+      const row = document.createElement('div');
+      row.className = `pje-log-item ${String(log.type).replace(/[^a-z]/g, '')}`;
+      const time = document.createElement('span');
+      time.className = 'pje-log-time';
+      time.textContent = `[${log.timestamp}]`;
+      const msg = document.createElement('span');
+      msg.textContent = ' ' + log.message; // texto vindo da página: sempre textContent
+      row.appendChild(time);
+      row.appendChild(msg);
+      container.appendChild(row);
+    });
+  }
+
+  function renderRelatoresList() {
+    const container = document.getElementById('pje-relatores-container');
+    if (!container) return;
+    container.textContent = '';
+
+    if (config.trustedRelatores.length === 0) {
+      container.innerHTML = '<div style="color:#94a3b8; font-size:11px; text-align:center; padding:16px;">Nenhum relator cadastrado. Adicione abaixo.</div>';
+      return;
+    }
+
+    config.trustedRelatores.forEach((name, idx) => {
+      const item = document.createElement('div');
+      item.className = 'pje-relator-item';
+      
+      const label = document.createElement('span');
+      label.className = 'pje-relator-name';
+      label.textContent = name;
+      label.title = name;
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'pje-btn-remove pje-relator-remove-btn';
+      btn.title = `Excluir "${name}" da lista de confiança`;
+      btn.setAttribute('aria-label', `Excluir ${name}`);
+
+      // Ícone SVG de lixeira profissional com traços nítidos
+      btn.innerHTML = `
+        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none; display:block;">
+          <polyline points="3 6 5 6 21 6"></polyline>
+          <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+          <line x1="10" y1="11" x2="10" y2="17"></line>
+          <line x1="14" y1="11" x2="14" y2="17"></line>
+        </svg>
+      `;
+
+      // Estilos inline com !important para garantir imunidade contra sobrescrita de CSS do PJe/RichFaces
+      btn.style.setProperty('background', 'rgba(239, 68, 68, 0.14)', 'important');
+      btn.style.setProperty('background-color', 'rgba(239, 68, 68, 0.14)', 'important');
+      btn.style.setProperty('background-image', 'none', 'important');
+      btn.style.setProperty('border', '1px solid rgba(239, 68, 68, 0.35)', 'important');
+      btn.style.setProperty('color', '#f87171', 'important');
+      btn.style.setProperty('width', '28px', 'important');
+      btn.style.setProperty('height', '28px', 'important');
+      btn.style.setProperty('min-width', '28px', 'important');
+      btn.style.setProperty('min-height', '28px', 'important');
+      btn.style.setProperty('max-width', '28px', 'important');
+      btn.style.setProperty('max-height', '28px', 'important');
+      btn.style.setProperty('padding', '0', 'important');
+      btn.style.setProperty('margin', '0', 'important');
+      btn.style.setProperty('border-radius', '6px', 'important');
+      btn.style.setProperty('display', 'inline-flex', 'important');
+      btn.style.setProperty('align-items', 'center', 'important');
+      btn.style.setProperty('justify-content', 'center', 'important');
+      btn.style.setProperty('cursor', 'pointer', 'important');
+      btn.style.setProperty('box-shadow', 'none', 'important');
+      btn.style.setProperty('outline', 'none', 'important');
+      btn.style.setProperty('flex-shrink', '0', 'important');
+
+      btn.addEventListener('mouseenter', () => {
+        btn.style.setProperty('background', '#ef4444', 'important');
+        btn.style.setProperty('background-color', '#ef4444', 'important');
+        btn.style.setProperty('border-color', '#dc2626', 'important');
+        btn.style.setProperty('color', '#ffffff', 'important');
+        btn.style.setProperty('box-shadow', '0 0 8px rgba(239, 68, 68, 0.5)', 'important');
+      });
+
+      btn.addEventListener('mouseleave', () => {
+        btn.style.setProperty('background', 'rgba(239, 68, 68, 0.14)', 'important');
+        btn.style.setProperty('background-color', 'rgba(239, 68, 68, 0.14)', 'important');
+        btn.style.setProperty('border', '1px solid rgba(239, 68, 68, 0.35)', 'important');
+        btn.style.setProperty('color', '#f87171', 'important');
+        btn.style.setProperty('box-shadow', 'none', 'important');
+      });
+
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const confirmMsg = `Deseja realmente excluir o(a) relator(a) "${name}" da lista de confiança?\n\nProcessos deste relator não serão mais votados automaticamente.`;
+        if (confirm(confirmMsg)) {
+          const removed = config.trustedRelatores.splice(idx, 1);
+          renderRelatoresList();
+          saveConfig();
+          updateRelatoresExportDropdown();
+          addLog(`✓ Relator removido da lista: ${removed[0]}`, 'warning');
+        }
+      });
+
+      item.appendChild(label);
+      item.appendChild(btn);
+      container.appendChild(item);
+    });
+  }
+
+  function saveConfig() {
+    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+      chrome.storage.local.set({ trustedRelatores: config.trustedRelatores });
+    }
+  }
+
+  async function init() {
+    await loadConfig();
+    if (IS_TOP) {
+      const render = () => {
+        buildFloatingWidget();
+        updateUiVotedTab();
+        updateRelatoresExportDropdown();
+      };
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', render);
+      else render();
+    }
+  }
+
+  init();
+})();
