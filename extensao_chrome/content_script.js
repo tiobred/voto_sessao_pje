@@ -2,7 +2,12 @@
  * PJe Voto Automático - Plenário Virtual TJBA
  * Extensão Chrome Manifest V3 para Acompanhamento de Relator
  * Perfil: Des. Raimundo Nonato
- * Versão: 1.5.0
+ * Versão: 1.6.2
+ *
+ * 1.6.2: o critério principal passa a ser o cabeçalho da COLUNA DA ESQUERDA (órgão julgador),
+ *        ex.: "2ª Vice Presidência Órgão Especial - MARIO AUGUSTO ALBIANI ALVES JUNIOR".
+ *        Não exige mais o prefixo "Des./Desa."; o nome do placar (coluna da direita) não bloqueia o voto
+ *        (opcional via exigirPlacarNaLista).
  *
  * 1.5.0: o voto só ocorre se o RELATOR (nome depois de "Des./Desa.") E o ÓRGÃO JULGADOR (nome do placar,
  *        em maiúsculas) estiverem na lista de confiança; confirmação visual antes de cada página de votos.
@@ -28,7 +33,7 @@
   if (window.__PJE_VOTO_INJECTED__) return;
   window.__PJE_VOTO_INJECTED__ = true;
 
-  const VERSION = '1.6.0';
+  const VERSION = '1.6.5';
 
   function isPjePage() {
     const host = location.hostname.toLowerCase();
@@ -53,6 +58,45 @@
 
   const MSG = '__PJE_VOTO__';
 
+  const SPEED_PROFILES = {
+    natural: {
+      name: 'Natural / Humano',
+      voteDelayMin: 1800,
+      voteDelayMax: 3200,
+      batchPauseMin: 2000,
+      batchPauseMax: 3800,
+      hesitationMin: 180,
+      hesitationMax: 400
+    },
+    rapido: {
+      name: 'Rápido Dinâmico',
+      voteDelayMin: 1200,
+      voteDelayMax: 2000,
+      batchPauseMin: 1500,
+      batchPauseMax: 2500,
+      hesitationMin: 120,
+      hesitationMax: 250
+    },
+    cauteloso: {
+      name: 'Cauteloso / Seguro',
+      voteDelayMin: 2500,
+      voteDelayMax: 4500,
+      batchPauseMin: 3000,
+      batchPauseMax: 5000,
+      hesitationMin: 250,
+      hesitationMax: 500
+    },
+    custom: {
+      name: 'Personalizado',
+      voteDelayMin: 1800,
+      voteDelayMax: 3200,
+      batchPauseMin: 2000,
+      batchPauseMax: 3800,
+      hesitationMin: 150,
+      hesitationMax: 350
+    }
+  };
+
   let config = {
     trustedRelatores: [
       'Des. Joséfison Silva Oliveira',
@@ -61,13 +105,18 @@
       'Des. Paulo Alberto Nunes Chenaud',
       'Paulo Alberto Nunes Chenaud'
     ],
-    delayVoteMs: 1600,
+    speedProfile: 'natural',
+    customMinDelay: 1800,
+    customMaxDelay: 3200,
+    customMinBatchPause: 2000,
+    customMaxBatchPause: 3800,
+    delayVoteMs: 1800,
     pauseBatchMs: 2000,
     batchSize: 2,
     maxVotos: 200,          // trava de segurança por execução
     maxPaginas: 20,
     aplicarFiltroNao: true, // filtra "Situação do voto = Não" antes de votar
-    exigirOrgaoNaLista: true, // exige que o órgão julgador (nome do placar) TAMBÉM esteja na lista
+    exigirPlacarNaLista: false, // se true, exige que o nome do placar (coluna da direita) TAMBÉM esteja na lista
     confirmarAntes: true,     // mostra o que vai ser votado e pede confirmação a cada página
     soundAlerts: true,
     autoScroll: true,
@@ -96,6 +145,33 @@
 
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+  function randomBetween(min, max) {
+    const lo = Math.min(min, max);
+    const hi = Math.max(min, max);
+    return Math.floor(Math.random() * (hi - lo + 1)) + lo;
+  }
+
+  function getVoteDelayMs() {
+    if (config.speedProfile === 'custom') {
+      return randomBetween(config.customMinDelay || 1800, config.customMaxDelay || 3200);
+    }
+    const prof = SPEED_PROFILES[config.speedProfile] || SPEED_PROFILES.natural;
+    return randomBetween(prof.voteDelayMin, prof.voteDelayMax);
+  }
+
+  function getBatchPauseMs() {
+    if (config.speedProfile === 'custom') {
+      return randomBetween(config.customMinBatchPause || 2000, config.customMaxBatchPause || 3800);
+    }
+    const prof = SPEED_PROFILES[config.speedProfile] || SPEED_PROFILES.natural;
+    return randomBetween(prof.batchPauseMin, prof.batchPauseMax);
+  }
+
+  function getHesitationMs() {
+    const prof = SPEED_PROFILES[config.speedProfile] || SPEED_PROFILES.natural;
+    return randomBetween(prof.hesitationMin, prof.hesitationMax);
+  }
+
   async function waitFor(fn, timeout = 15000, step = 150) {
     const t0 = Date.now();
     while (Date.now() - t0 < timeout) {
@@ -122,20 +198,51 @@
   }
 
   // Igualdade do nome (sem título/acento) ou um nome contido por inteiro no outro, com >= 2 palavras.
+  // Retorna o item da lista que casou (truthy) ou null.
   function matchTrustedRelator(relatorName) {
-    const n = stripTitulo(relatorName);
-    if (!n) return false;
+    const n = phraseNorm(relatorName);
+    if (!n) return null;
     const nt = n.split(' ').filter((x) => x.length > 2);
     for (const trusted of config.trustedRelatores) {
-      const c = stripTitulo(trusted);
+      const c = phraseNorm(trusted);
       if (!c) continue;
-      if (c === n) return true;
+      if (c === n) return trusted;
       const ct = c.split(' ').filter((x) => x.length > 2);
       if (ct.length >= 2 && nt.length >= 2) {
-        if (ct.every((x) => nt.includes(x)) || nt.every((x) => ct.includes(x))) return true;
+        if (ct.every((x) => nt.includes(x)) || nt.every((x) => ct.includes(x))) return trusted;
       }
     }
-    return false;
+    return null;
+  }
+
+  // Sem acento/título e só letras e dígitos separados por espaço ("2ª Vice-Presidência" -> "2 vice presidencia")
+  function phraseNorm(s) {
+    return stripTitulo(s).replace(/[^a-z0-9]+/g, ' ').trim();
+  }
+
+  // PRIORIDADE: cabeçalho da COLUNA DA ESQUERDA (órgão julgador).
+  // 1) algum item da lista aparece como frase inteira no cabeçalho; 2) reserva: comparação por palavras
+  //    com o órgão julgador (antes do " - ") ou com o magistrado (depois do " - ").
+  function findTrustedMatch(det) {
+    const h = ` ${phraseNorm(det.header)} `;
+    const f = ` ${phraseNorm(det.fullText || '')} `;
+
+    if (h.trim()) {
+      for (const t of config.trustedRelatores) {
+        const c = phraseNorm(t);
+        if (c && c.split(' ').length >= 2 && h.includes(` ${c} `)) return t;
+      }
+    }
+    const byParts = matchTrustedRelator(det.orgaoJulgador) || matchTrustedRelator(det.magistrado) || matchTrustedRelator(det.relatorName);
+    if (byParts) return byParts;
+
+    if (f.trim()) {
+      for (const t of config.trustedRelatores) {
+        const c = phraseNorm(t);
+        if (c && c.split(' ').length >= 2 && f.includes(` ${c} `)) return t;
+      }
+    }
+    return null;
   }
 
   // Texto do próprio elemento, sem o conteúdo dos filhos (o placar tem tooltip oculto dentro do <a>)
@@ -298,15 +405,29 @@
     if (event.origin !== location.origin) return; // só mesma origem do PJe
 
     if (IS_TOP && event.source !== window) {
-      if (d.kind === 'LOG') { pushLog(d.entry); }
+      if (d.kind === 'SESSION_OPENED') {
+        let saved = null;
+        try { saved = sessionStorage.getItem('pje_panel_state'); } catch (e) {}
+        if (saved !== 'closed') {
+          restorePanel();
+          addLog('Sessão de julgamento detectada. Painel pronto.', 'info');
+        } else {
+          const root = document.getElementById('pje-voto-root');
+          if (root) root.style.display = 'block';
+          minimizePanel();
+        }
+      }
+      else if (d.kind === 'LOG') { pushLog(d.entry); }
       else if (d.kind === 'COUNTERS') { state.counters = d.counters; updateUiCounters(); }
       else if (d.kind === 'STATUS') { updateUiStatus(d.status); }
       else if (d.kind === 'ACK') { clearTimeout(pendingAck); }
       else if (d.kind === 'PLAN') { showConfirmUi(d.plan); }
       else if (d.kind === 'VOTED_RECORD') { registerVotedRecord(d.record); }
       else if (d.kind === 'SOUND') {
-        if (d.sound === 'victory') playSennaVictoryTheme();
-        else playBeep(d.sound);
+        if (config.soundAlerts) {
+          if (d.sound === 'victory') playSennaVictoryTheme();
+          else playBeep(d.sound);
+        }
       }
     }
     if (IS_WORKER && !IS_TOP && d.kind === 'CMD' && event.source === window.top) {
@@ -367,6 +488,12 @@
     return m ? m[1] : null;
   };
 
+  const cnjOf = (tr) => {
+    if (!tr) return '';
+    const m = (tr.innerText || '').match(CNJ_REGEX);
+    return m ? m[0] : (tr.innerText || '').slice(0, 50).trim();
+  };
+
   const findRowByPid = (pid) => rowsEl().find((tr) => pidOf(tr) === pid) || null;
 
   const menuItems = (tr) => Array.from(tr.querySelectorAll('span.rich-menu-item-label'));
@@ -374,10 +501,42 @@
 
   const CNJ_REGEX = /\b\d{7}[-.\s]?\d{2}[-.\s]?\d{4}[-.\s]?8[-.\s]?\d{2}[-.\s]?\d{4}\b/;
 
+  // Cabeçalho da coluna da esquerda (linhas antes da linha do número CNJ):
+  //   "<ÓRGÃO JULGADOR> <COLEGIADO> - <MAGISTRADO>"
+  //   ex.: "2ª Vice Presidência Órgão Especial - MARIO AUGUSTO ALBIANI ALVES JUNIOR"
+  //        "Desa. Maria do Socorro ... Habib Órgão Especial - MARIA DO SOCORRO ... HABIB"
+  function parseHeader(td) {
+    const raw = String(td.innerText || '');
+    const lines = raw.split(/\n+/).map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+    const idxCnj = lines.findIndex((l) => CNJ_REGEX.test(l));
+    let header = '';
+    if (idxCnj > 0) {
+      header = lines.slice(0, idxCnj).join(' ');
+    } else if (idxCnj === 0) {
+      const mCnj = lines[0].match(CNJ_REGEX);
+      if (mCnj && mCnj.index > 0) {
+        header = lines[0].slice(0, mCnj.index).replace(/[-–—\s]+$/, '');
+      } else {
+        header = lines[0];
+      }
+    } else if (lines.length) {
+      header = lines[0];
+    }
+    header = header.trim();
+    const m = header.match(/^(.+?)\s+[-–—]\s+(.+)$/);
+    return {
+      header,
+      orgaoJulgador: m ? m[1].trim() : header,
+      magistrado: m ? m[2].trim() : '',
+      fullText: raw
+    };
+  }
+
   function parseRow(tr) {
     // Texto VISÍVEL da célula do processo (o menu oculto não entra no innerText de elemento renderizado)
     const td2 = tr.querySelector(':scope > td:nth-of-type(2)') || tr;
     const visible = (td2.innerText || '').replace(/\s+/g, ' ').trim();
+    const hd = parseHeader(td2);
     const norm = normalizeText(visible);
     const cnj = (visible.match(CNJ_REGEX) || [''])[0];
 
@@ -388,8 +547,10 @@
       ['Destaque', config.destaqueKeywords],
       ['Retirada de Pauta', config.retiradaKeywords]
     ];
+    // "Boa Vista", "Bela Vista" etc. (municípios/endereços nas partes) não são "pedido de vista"
+    const normKw = norm.replace(/\b(boa|bela|linda|alta) vista\b/g, ' ');
     for (const [rotulo, kws] of groups) {
-      const kw = kws.find((k) => containsWord(norm, k));
+      const kw = kws.find((k) => containsWord(normKw, k));
       if (kw) { manualReason = `${rotulo} (${kw})`; break; }
     }
 
@@ -399,8 +560,13 @@
       element: tr,
       pid: pidOf(tr),
       processNum: cnj || ('PROC-' + pidOf(tr)),
-      relatorName: parseRelator(visible),
-      orgaoName: orgaoEl ? ownText(orgaoEl) : '',
+      header: hd.header,                 // coluna da esquerda completa (critério principal)
+      orgaoJulgador: hd.orgaoJulgador,   // antes do " - "
+      magistrado: hd.magistrado,         // depois do " - "
+      fullText: hd.fullText,             // texto completo da célula
+      relatorName: hd.magistrado || parseRelator(visible) || hd.orgaoJulgador,
+      orgaoName: hd.orgaoJulgador,
+      placarName: orgaoEl ? ownText(orgaoEl) : '',
       isAlreadyVoted: hasMenu(tr, 'Remover voto'),
       isNotVoter: norm.includes('nao votante'),
       hasVoteItem: hasMenu(tr, 'Acompanha o relator'),
@@ -446,7 +612,33 @@
   }
 
   function findNextPageCell(atual) {
-    return Array.from(document.querySelectorAll('td.rich-datascr-inact')).find((td) => td.textContent.trim() === String(atual + 1)) || null;
+    const numTarget = String(atual + 1);
+    const cells = Array.from(document.querySelectorAll('td.rich-datascr-inact, td.rich-datascr-btn'));
+    const byNum = cells.find((td) => td.textContent.trim() === numTarget);
+    if (byNum) return byNum;
+
+    const nextBtn = Array.from(document.querySelectorAll('td.rich-datascr-button, td.rich-datascr-btn'))
+      .find((td) => />|»|next|próxim/i.test((td.getAttribute('onclick') || '') + td.textContent) && !td.classList.contains('rich-datascr-btn-dsbld'));
+    return nextBtn || null;
+  }
+
+  // Volta para a página 1 (usado na repassada quando o filtro "Não" está desligado)
+  async function goToFirstPage() {
+    const atual = currentPageNumber();
+    if (!atual || atual === 1) return;
+    const cell = Array.from(document.querySelectorAll('td.rich-datascr-inact')).find((td) => td.textContent.trim() === '1')
+      || Array.from(document.querySelectorAll('td.rich-datascr-button, td.rich-datascr-btn')).find((td) => /first|«|primeir/i.test((td.getAttribute('onclick') || '') + td.textContent));
+    if (!cell) { addLog('Não foi possível voltar à página 1 para a repassada.', 'warning'); return; }
+    const r0 = rowsEl()[0];
+    const primeiroCnj = cnjOf(r0);
+    realClick(cell);
+    await waitFor(() => {
+      const pg = currentPageNumber();
+      if (pg && pg === 1) return true;
+      const r = rowsEl();
+      return r.length && cnjOf(r[0]) !== primeiroCnj;
+    }, 15000, 250);
+    await sleep(800);
   }
 
   function checkEmergencyHalt() {
@@ -531,11 +723,12 @@
     if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
       try {
         const data = await chrome.storage.local.get(null);
-        ['trustedRelatores', 'delayVoteMs', 'pauseBatchMs', 'batchSize', 'maxVotos', 'maxPaginas', 'aplicarFiltroNao', 'exigirOrgaoNaLista', 'confirmarAntes']
+        ['trustedRelatores', 'speedProfile', 'customMinDelay', 'customMaxDelay', 'customMinBatchPause', 'customMaxBatchPause', 'delayVoteMs', 'pauseBatchMs', 'batchSize', 'maxVotos', 'maxPaginas', 'aplicarFiltroNao', 'exigirPlacarNaLista', 'confirmarAntes', 'soundAlerts']
           .forEach((k) => { if (data[k] !== undefined) config[k] = data[k]; });
         if (Array.isArray(data.pje_voted_records)) {
           state.votedRecords = data.pje_voted_records;
         }
+        updateSpeedSelectorUi();
       } catch (e) { /* ignora */ }
     }
   }
@@ -612,24 +805,23 @@
     return !state.shouldStop;
   }
 
-  // Decide o que fazer com a linha. Regra: o voto só é dado se o RELATOR e (por padrão) também o
-  // ÓRGÃO JULGADOR (nome em maiúsculas do placar) estiverem na lista de confiança.
+  // Decide o que fazer com a linha. Regra: o voto é dado quando o cabeçalho da COLUNA DA ESQUERDA
+  // (órgão julgador - magistrado) casa com a lista de confiança. O placar (direita) só bloqueia se
+  // exigirPlacarNaLista = true.
   function classify(det) {
     if (det.isNotVoter) return { skip: true, kind: 'rel', badge: '⏭ Não Votante', msg: 'não votante nesta turma' };
     if (det.isAlreadyVoted) return { skip: true, kind: 'already' };
     if (det.manualReason) return { skip: true, kind: 'crit', badge: `⚠ ${det.manualReason}`, msg: `pulado (${det.manualReason})` };
-    if (!det.relatorName) return { skip: true, kind: 'crit', badge: '⚠ Relator não identificado', msg: 'relator não identificado; pulado' };
-    if (!matchTrustedRelator(det.relatorName)) {
-      return { skip: true, kind: 'rel', badge: '⏭ Outro Relator', msg: `relator "${det.relatorName}" fora da lista de confiança` };
+    if (!det.header) return { skip: true, kind: 'crit', badge: '⚠ Órgão julgador não identificado', msg: 'cabeçalho (órgão julgador) não identificado; pulado' };
+    const hit = findTrustedMatch(det);
+    if (!hit) {
+      return { skip: true, kind: 'rel', badge: '⏭ Fora da lista', msg: `órgão julgador "${det.header}" fora da lista de confiança` };
     }
-    if (config.exigirOrgaoNaLista) {
-      if (!det.orgaoName) return { skip: true, kind: 'crit', badge: '⚠ Órgão não identificado', msg: 'órgão julgador não identificado; pulado' };
-      if (!matchTrustedRelator(det.orgaoName)) {
-        return { skip: true, kind: 'rel', badge: '⏭ Órgão fora da lista', msg: `órgão julgador "${det.orgaoName}" fora da lista de confiança (relator: ${det.relatorName})` };
-      }
+    if (config.exigirPlacarNaLista && !matchTrustedRelator(det.placarName)) {
+      return { skip: true, kind: 'rel', placar: true, badge: '⏭ Placar fora da lista', msg: `placar "${det.placarName || '-'}" fora da lista (órgão julgador: ${det.header})` };
     }
     if (!det.hasVoteItem) return { skip: true, kind: 'crit', badge: '⚠ Sem opção de voto', msg: 'item "Acompanha o relator" não existe nesta linha; pulado' };
-    return { skip: false };
+    return { skip: false, hit };
   }
 
   function applySkip(c, det, tr) {
@@ -648,7 +840,7 @@
   let planResolver = null;
   function askConfirm(plano, pagina) {
     const resumo = {};
-    plano.forEach((p) => { const k = `${p.relatorName} | órgão: ${p.orgaoName || '-'}`; resumo[k] = (resumo[k] || 0) + 1; });
+    plano.forEach((p) => { const k = p.header || p.relatorName; resumo[k] = (resumo[k] || 0) + 1; });
     const plan = {
       pagina,
       total: plano.length,
@@ -677,135 +869,174 @@
     syncStatus('running');
 
     let falhasSeguidas = 0;
+    // pids já contados (votados/pulados/já votados): evita contar e logar 2x nas repassadas
+    const contados = new Set();
+    const MAX_PASSADAS = 3;
 
     try {
-      if (config.aplicarFiltroNao) await applyFilterProferiVotoNao();
+      // Repassadas: após votar, o filtro "Não" re-consulta a lista e processos podem "subir" de página.
+      // Repete a varredura desde a página 1 até uma passada não encontrar mais nenhum voto pendente.
+      for (let passada = 1; passada <= MAX_PASSADAS && !state.shouldStop; passada++) {
+        const votosAntes = state.counters.voted;
+        if (passada > 1) addLog(`Repassada de verificação (${passada - 1}/${MAX_PASSADAS - 1}): conferindo se sobrou processo da lista sem voto...`, 'info');
 
-      const tem = await waitFor(() => rowsEl().length, 15000);
-      if (!tem) {
-        addLog('Nenhum processo encontrado: a tabela #relprocs:tb está vazia ou ausente.', 'warning');
-        return;
-      }
+        if (config.aplicarFiltroNao) await applyFilterProferiVotoNao();
+        else if (passada > 1) await goToFirstPage();
 
-      for (let pagina = 1; pagina <= config.maxPaginas && !state.shouldStop; pagina++) {
-        const pids = rowsEl().map(pidOf).filter(Boolean);
-        addLog(`Página ${pagina}: ${pids.length} processo(s).`, 'info');
-
-        if (config.confirmarAntes) {
-          const plano = pids
-            .map((pid) => { const r = findRowByPid(pid); if (!r) return null; const d = parseRow(r); return classify(d).skip ? null : d; })
-            .filter(Boolean);
-          if (plano.length) {
-            addLog(`Página ${pagina}: ${plano.length} voto(s) aguardando a sua confirmação no painel.`, 'warning');
-            playBeep('warning');
-            const ok = await askConfirm(plano, pagina);
-            if (!ok) { addLog('Votação cancelada na confirmação (ou sem resposta em 5 min).', 'warning'); state.shouldStop = true; break; }
-          }
+        const tem = await waitFor(() => rowsEl().length, 15000);
+        if (!tem) {
+          addLog(passada === 1 ? 'Nenhum processo encontrado: a tabela #relprocs:tb está vazia ou ausente.' : '✓ Nenhum processo pendente na repassada.', passada === 1 ? 'warning' : 'success');
+          break;
         }
 
-        for (const pid of pids) {
-          if (!(await gate())) { addLog('Operação interrompida (Parar/Esc).', 'warning'); break; }
+        for (let pagina = 1; pagina <= config.maxPaginas && !state.shouldStop; pagina++) {
+          const pids = rowsEl().map(pidOf).filter(Boolean);
+          addLog(`Página ${pagina}: ${pids.length} processo(s).`, 'info');
 
-          if (state.counters.voted >= config.maxVotos) {
-            addLog(`Limite de ${config.maxVotos} votos por execução atingido.`, 'warning');
-            state.shouldStop = true;
-            break;
+          if (config.confirmarAntes) {
+            const plano = pids
+              .map((pid) => { const r = findRowByPid(pid); if (!r) return null; const d = parseRow(r); return classify(d).skip ? null : d; })
+              .filter(Boolean);
+            if (plano.length) {
+              addLog(`Página ${pagina}: ${plano.length} voto(s) aguardando a sua confirmação no painel.`, 'warning');
+              playBeep('warning');
+              const ok = await askConfirm(plano, pagina);
+              if (!ok) { addLog('Votação cancelada na confirmação (ou sem resposta em 5 min).', 'warning'); state.shouldStop = true; break; }
+            }
           }
 
-          const halt = checkEmergencyHalt();
-          if (halt) {
-            addLog(`PARADA DE EMERGÊNCIA: detectado "${halt}".`, 'error');
-            playBeep('error');
-            state.shouldStop = true;
-            break;
-          }
+          for (const pid of pids) {
+            if (!(await gate())) { addLog('Operação interrompida (Parar/Esc).', 'warning'); break; }
 
-          const tr = findRowByPid(pid); // a tabela é re-renderizada: sempre buscar de novo
-          if (!tr) { addLog(`Processo (id ${pid}) não está mais na tabela; ignorado.`, 'warning'); continue; }
-          const det = parseRow(tr);
-
-          const c = classify(det);
-          if (c.skip) { applySkip(c, det, tr); continue; }
-
-          // Elegível
-          if (config.autoScroll) tr.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          markRow(tr, 'processing');
-          addLog(`Votando: ${det.processNum} (Relator: ${det.relatorName} | Órgão: ${det.orgaoName})...`, 'info', det.processNum, det.relatorName);
-
-          clickAcompanha(tr);
-
-          // Confirma: após o A4J, a linha passa a ter "Remover voto"
-          const confirmado = await waitFor(() => {
-            const r = findRowByPid(pid);
-            return r && hasMenu(r, 'Remover voto');
-          }, 12000, 250);
-
-          const trAgora = findRowByPid(pid);
-          if (confirmado) {
-            falhasSeguidas = 0;
-            state.counters.voted++;
-            state.currentBatchCount++;
-            if (trAgora) markRow(trAgora, 'voted', '✓ Votado: Acompanha o Relator');
-            addLog(`✓ Voto registrado: ${det.processNum}`, 'success', det.processNum, det.relatorName);
-            playBeep('success');
-            syncCounters();
-
-            const voteRecord = {
-              processNum: det.processNum,
-              relatorName: det.relatorName || 'Não identificado',
-              orgaoName: det.orgaoName || '',
-              voto: 'Acompanha o relator',
-              timestamp: new Date().toISOString(),
-              dataHoraFormatada: new Date().toLocaleString('pt-BR'),
-              data: new Date().toLocaleDateString('pt-BR'),
-              hora: new Date().toLocaleTimeString('pt-BR'),
-              pagina: currentPageNumber() || 1
-            };
-            if (IS_TOP) {
-              registerVotedRecord(voteRecord);
-            } else {
-              toTop({ kind: 'VOTED_RECORD', record: voteRecord });
+            if (state.counters.voted >= config.maxVotos) {
+              addLog(`Limite de ${config.maxVotos} votos por execução atingido.`, 'warning');
+              state.shouldStop = true;
+              break;
             }
 
-            await sleep(config.delayVoteMs);
-            if (state.currentBatchCount % config.batchSize === 0) {
-              addLog(`Pausa de ${(config.pauseBatchMs / 1000).toFixed(1)}s (lote de ${config.batchSize}).`, 'info');
-              await sleep(config.pauseBatchMs);
-            }
-          } else {
-            falhasSeguidas++;
-            if (trAgora) markRow(trAgora, 'warning', '⚠ Voto não confirmado');
-            addLog(`Processo ${det.processNum}: o voto NÃO foi confirmado (a linha não passou a ter "Remover voto"). Verifique manualmente.`, 'warning', det.processNum, det.relatorName);
-            playBeep('warning');
-            if (falhasSeguidas >= 3) {
-              addLog('3 falhas seguidas de confirmação: parando por segurança.', 'error');
+            const halt = checkEmergencyHalt();
+            if (halt) {
+              addLog(`PARADA DE EMERGÊNCIA: detectado "${halt}".`, 'error');
               playBeep('error');
               state.shouldStop = true;
               break;
             }
+
+            const tr = findRowByPid(pid); // a tabela é re-renderizada: sempre buscar de novo
+            if (!tr) { addLog(`Processo (id ${pid}) não está mais na tabela; ignorado.`, 'warning'); continue; }
+            const det = parseRow(tr);
+
+            const c = classify(det);
+            if (c.skip) {
+              if (!contados.has(det.processNum)) { contados.add(det.processNum); applySkip(c, det, tr); }
+              continue;
+            }
+
+            // Elegível
+            if (config.autoScroll) tr.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            markRow(tr, 'processing');
+            addLog(`Votando: ${det.processNum} (Órgão julgador: ${det.header} | lista: ${c.hit})...`, 'info', det.processNum, det.relatorName);
+
+            // Micro-hesitação humana natural antes do clique no menu
+            await sleep(getHesitationMs());
+            clickAcompanha(tr);
+
+            // Confirma: após o A4J, a linha passa a ter "Remover voto"
+            const confirmado = await waitFor(() => {
+              const r = findRowByPid(pid);
+              return r && hasMenu(r, 'Remover voto');
+            }, 12000, 250);
+
+            const trAgora = findRowByPid(pid);
+            if (confirmado) {
+              falhasSeguidas = 0;
+              contados.add(det.processNum);
+              state.counters.voted++;
+              state.currentBatchCount++;
+              if (trAgora) markRow(trAgora, 'voted', '✓ Votado: Acompanha o Relator');
+              addLog(`✓ Voto registrado: ${det.processNum}`, 'success', det.processNum, det.relatorName);
+              playBeep('success');
+              syncCounters();
+
+              const voteRecord = {
+                processNum: det.processNum,
+                relatorName: det.relatorName || 'Não identificado',
+                orgaoName: det.orgaoName || '',
+                voto: 'Acompanha o relator',
+                timestamp: new Date().toISOString(),
+                dataHoraFormatada: new Date().toLocaleString('pt-BR'),
+                data: new Date().toLocaleDateString('pt-BR'),
+                hora: new Date().toLocaleTimeString('pt-BR'),
+                pagina: currentPageNumber() || 1
+              };
+              if (IS_TOP) {
+                registerVotedRecord(voteRecord);
+              } else {
+                toTop({ kind: 'VOTED_RECORD', record: voteRecord });
+              }
+
+              const dynamicDelay = getVoteDelayMs();
+              await sleep(dynamicDelay);
+              if (state.currentBatchCount % config.batchSize === 0) {
+                const dynamicPause = getBatchPauseMs();
+                addLog(`Pausa de ${(dynamicPause / 1000).toFixed(1)}s (lote de ${config.batchSize}).`, 'info');
+                await sleep(dynamicPause);
+              }
+            } else {
+              falhasSeguidas++;
+              if (trAgora) markRow(trAgora, 'warning', '⚠ Voto não confirmado');
+              addLog(`Processo ${det.processNum}: o voto NÃO foi confirmado (a linha não passou a ter "Remover voto"). Será tentado de novo na repassada.`, 'warning', det.processNum, det.relatorName);
+              playBeep('warning');
+              if (falhasSeguidas >= 3) {
+                addLog('3 falhas seguidas de confirmação: parando por segurança.', 'error');
+                playBeep('error');
+                state.shouldStop = true;
+                break;
+              }
+            }
+            await sleep(300);
           }
-          await sleep(300);
+
+          if (state.shouldStop) break;
+
+          const atual = currentPageNumber() || pagina;
+          const next = findNextPageCell(atual);
+          if (!next) { addLog(`Sem próxima página após a ${atual}.`, 'info'); break; }
+          const r0 = rowsEl()[0];
+          const primeiroCnj = cnjOf(r0);
+          addLog(`Avançando para a página ${atual + 1}...`, 'info');
+          realClick(next);
+          const mudou = await waitFor(() => {
+            const pg = currentPageNumber();
+            if (pg && pg > atual) return true;
+            const r = rowsEl();
+            return r.length && cnjOf(r[0]) !== primeiroCnj;
+          }, 15000, 250);
+          if (!mudou) {
+            const pg2 = currentPageNumber();
+            if (pg2 && pg2 > atual) {
+              // Avançou
+            } else {
+              addLog('A tabela não mudou ao avançar de página; encerrando a passada.', 'warning');
+              break;
+            }
+          }
+          await sleep(800);
         }
 
         if (state.shouldStop) break;
-
-        const atual = currentPageNumber() || pagina;
-        const next = findNextPageCell(atual);
-        if (!next) { addLog(`Sem próxima página após a ${atual}.`, 'info'); break; }
-        const primeiro = pids[0];
-        addLog(`Avançando para a página ${atual + 1}...`, 'info');
-        realClick(next);
-        const mudou = await waitFor(() => {
-          const r = rowsEl();
-          return r.length && pidOf(r[0]) !== primeiro;
-        }, 15000, 250);
-        if (!mudou) { addLog('A tabela não mudou ao avançar de página; encerrando.', 'warning'); break; }
-        await sleep(600);
+        if (state.counters.voted === votosAntes) {
+          if (passada > 1) addLog('✓ Repassada concluída: nenhum processo da lista ficou sem voto.', 'success');
+          break; // nada novo nesta passada: todos os elegíveis já foram cobertos
+        }
       }
 
       addLog(`Sessão finalizada! Votados com sucesso: ${state.counters.voted} | Pulados: ${state.counters.skippedCriteria + state.counters.skippedRelator} | Já votados: ${state.counters.alreadyVoted}`, 'success');
-      playSennaVictoryTheme();
-      toTop({ kind: 'SOUND', sound: 'victory' });
+      // Tema da vitória: só quando a sessão termina (não em Parar/cancelar) e UMA vez, no frame principal
+      if (!state.shouldStop) {
+        if (IS_TOP) playSennaVictoryTheme();
+        else toTop({ kind: 'SOUND', sound: 'victory' });
+      }
     } catch (err) {
       console.error('[PJe Voto Auto] Erro:', err);
       addLog(`Erro inesperado: ${err.message}`, 'error');
@@ -845,29 +1076,157 @@
     const cls = parsed.map((p) => ({ p, c: classify(p) }));
     addLog(`✓ ${rows.length} linha(s). Já votadas ("Remover voto"): ${parsed.filter((p) => p.isAlreadyVoted).length}.`, 'success');
     const elegiveis = cls.filter((x) => !x.c.skip);
-    addLog(`Elegíveis para voto agora (relator E órgão na lista): ${elegiveis.length}.`, 'info');
+    addLog(`Elegíveis para voto agora (órgão julgador na lista): ${elegiveis.length}.`, 'info');
     const grupos = {};
-    elegiveis.forEach(({ p }) => { const k = `${p.relatorName} | órgão: ${p.orgaoName}`; grupos[k] = (grupos[k] || 0) + 1; });
+    elegiveis.forEach(({ p }) => { const k = p.header || p.relatorName; grupos[k] = (grupos[k] || 0) + 1; });
     Object.entries(grupos).forEach(([k, n]) => addLog(`  • ${n}× ${k}`, 'info'));
-    const barrados = cls.filter((x) => x.c.skip && x.c.kind === 'rel' && !x.p.isNotVoter && matchTrustedRelator(x.p.relatorName));
-    if (barrados.length) addLog(`⚠ ${barrados.length} processo(s) com relator na lista mas ÓRGÃO fora da lista (NÃO serão votados).`, 'warning');
+    const barrados = cls.filter((x) => x.c.skip && x.c.placar);
+    if (barrados.length) addLog(`⚠ ${barrados.length} processo(s) com órgão julgador na lista mas PLACAR fora da lista (NÃO serão votados).`, 'warning');
     parsed.slice(0, 3).forEach((p, i) => {
-      addLog(`[#${i + 1}] ${p.processNum} | Relator: "${p.relatorName || 'não identificado'}" | Órgão: "${p.orgaoName || 'não identificado'}" | Votaria: ${classify(p).skip ? 'NÃO' : 'SIM'}`, 'info');
+      addLog(`[#${i + 1}] ${p.processNum} | Órgão julgador: "${p.header || 'não identificado'}" | Placar: "${p.placarName || '-'}" | Votaria: ${classify(p).skip ? 'NÃO' : 'SIM'}`, 'info');
     });
     const pg = currentPageNumber();
     addLog(`Paginador: página atual ${pg || '?'}; próxima ${pg && findNextPageCell(pg) ? 'disponível' : 'indisponível'}.`, 'info');
   }
 
   // Esc = parada de emergência (em qualquer frame)
+  // Alt + V = alternar / reabrir painel no frame principal
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       if (IS_TOP) sendCmd('STOP'); else stopAutomation();
     }
+    if (IS_TOP && e.altKey && (e.key === 'v' || e.key === 'V')) {
+      togglePanel();
+    }
   }, true);
+
+  if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage) {
+    chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+      if (msg) {
+        if (msg.action === 'RESTORE_PANEL' || msg.action === 'SHOW_PANEL') {
+          restorePanel();
+          if (sendResponse) sendResponse({ status: 'ok' });
+        } else if (msg.action === 'MINIMIZE_PANEL') {
+          minimizePanel();
+          if (sendResponse) sendResponse({ status: 'ok' });
+        } else if (msg.action === 'CLOSE_PANEL' || msg.action === 'HIDE_PANEL') {
+          closePanel();
+          if (sendResponse) sendResponse({ status: 'ok' });
+        } else if (msg.action === 'TOGGLE_PANEL') {
+          togglePanel();
+          if (sendResponse) sendResponse({ status: 'ok' });
+        }
+      }
+    });
+  }
+
+  // Sincronização em tempo real das configurações salvas no popup da extensão
+  if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area === 'local') {
+        if (changes.soundAlerts !== undefined) {
+          config.soundAlerts = !!changes.soundAlerts.newValue;
+          updateSoundButtonUi();
+        }
+        if (changes.trustedRelatores) {
+          config.trustedRelatores = changes.trustedRelatores.newValue;
+          renderRelatoresList();
+          updateRelatoresExportDropdown();
+        }
+        if (changes.speedProfile !== undefined) {
+          config.speedProfile = changes.speedProfile.newValue;
+          updateSpeedSelectorUi();
+        }
+        if (changes.customMinDelay !== undefined) config.customMinDelay = changes.customMinDelay.newValue;
+        if (changes.customMaxDelay !== undefined) config.customMaxDelay = changes.customMaxDelay.newValue;
+        if (changes.customMinBatchPause !== undefined) config.customMinBatchPause = changes.customMinBatchPause.newValue;
+        if (changes.customMaxBatchPause !== undefined) config.customMaxBatchPause = changes.customMaxBatchPause.newValue;
+        if (changes.delayVoteMs) config.delayVoteMs = changes.delayVoteMs.newValue;
+        if (changes.pauseBatchMs) config.pauseBatchMs = changes.pauseBatchMs.newValue;
+      }
+    });
+  }
+
+  function updateSoundButtonUi() {
+    const btn = document.getElementById('pje-btn-sound');
+    if (!btn) return;
+    btn.textContent = config.soundAlerts ? '🔊' : '🔇';
+    btn.title = config.soundAlerts ? 'Sons ativados (clique para silenciar)' : 'Sons silenciados (clique para ativar)';
+    btn.style.opacity = config.soundAlerts ? '1' : '0.55';
+  }
+
+  function updateSpeedSelectorUi() {
+    const sel = document.getElementById('pje-speed-select');
+    if (sel && config.speedProfile) {
+      sel.value = config.speedProfile;
+    }
+  }
 
   // ======================================================================
   // PAINEL FLUTUANTE (SOMENTE NO FRAME PRINCIPAL)
   // ======================================================================
+
+  function minimizePanel() {
+    const card = document.getElementById('pje-card');
+    const minibar = document.getElementById('pje-minibar');
+    const root = document.getElementById('pje-voto-root');
+    if (!card || !minibar || !root) return;
+    root.style.display = 'block';
+    card.classList.add('pje-minimized');
+    card.setAttribute('data-minimized', 'true');
+    card.style.setProperty('display', 'none', 'important');
+    minibar.classList.add('pje-visible');
+    minibar.setAttribute('data-visible', 'true');
+    minibar.style.setProperty('display', 'inline-flex', 'important');
+    try { sessionStorage.setItem('pje_panel_state', 'minimized'); } catch (e) {}
+  }
+
+  function restorePanel() {
+    const card = document.getElementById('pje-card');
+    const minibar = document.getElementById('pje-minibar');
+    const root = document.getElementById('pje-voto-root');
+    if (!card || !minibar || !root) return;
+    root.style.display = 'block';
+    card.classList.remove('pje-minimized');
+    card.removeAttribute('data-minimized');
+    card.style.setProperty('display', 'flex', 'important');
+    card.style.setProperty('flex-direction', 'column', 'important');
+    minibar.classList.remove('pje-visible');
+    minibar.removeAttribute('data-visible');
+    minibar.style.setProperty('display', 'none', 'important');
+    try { sessionStorage.setItem('pje_panel_state', 'expanded'); } catch (e) {}
+
+    // Garante que o painel caiba na tela horizontalmente se a janela foi redimensionada
+    if (root.style.left && root.style.left !== 'auto') {
+      const curLeft = parseFloat(root.style.left);
+      const panelWidth = card.offsetWidth || 410;
+      const maxLeft = Math.max(10, window.innerWidth - panelWidth - 10);
+      if (curLeft > maxLeft) {
+        root.style.left = maxLeft + 'px';
+      }
+    }
+  }
+
+  function closePanel() {
+    const root = document.getElementById('pje-voto-root');
+    if (!root) return;
+    root.style.display = 'none';
+    try { sessionStorage.setItem('pje_panel_state', 'closed'); } catch (e) {}
+    addLog('Painel fechado. Pressione Alt+V ou abra o menu da extensão para reabrir.', 'info');
+  }
+
+  function togglePanel() {
+    const root = document.getElementById('pje-voto-root');
+    const card = document.getElementById('pje-card');
+    if (!root) return;
+    if (root.style.display === 'none') {
+      restorePanel();
+    } else if (card && !card.classList.contains('pje-minimized') && card.style.display !== 'none') {
+      minimizePanel();
+    } else {
+      restorePanel();
+    }
+  }
 
   function buildFloatingWidget() {
     if (document.getElementById('pje-voto-root')) return;
@@ -883,7 +1242,9 @@
             <span>PJe Voto Auto <small style="font-size:10px; color:#38bdf8; font-weight:normal;">v${VERSION} TJBA</small></span>
           </div>
           <div class="pje-header-actions">
-            <button class="pje-btn-icon" id="pje-btn-minimize" title="Minimizar painel">─</button>
+            <button class="pje-btn-icon" id="pje-btn-sound" title="Alternar som / música">🔊</button>
+            <button class="pje-btn-icon" id="pje-btn-minimize" title="Minimizar para pílula">─</button>
+            <button class="pje-btn-icon pje-btn-close" id="pje-btn-close" title="Fechar painel (Alt+V para reabrir)">✕</button>
           </div>
         </div>
         <div class="pje-status-banner">
@@ -949,7 +1310,14 @@
           </div>
         </div>
         <div class="pje-card-footer">
-          <span class="pje-footer-hint">Parada de emergência: pressione <b>Esc</b></span>
+          <div style="display:flex; align-items:center; gap:6px;">
+            <select class="pje-footer-speed-select" id="pje-speed-select" title="Velocidade e intervalos dinâmicos de votação">
+              <option value="natural">👤 Natural (1.8s a 3.2s)</option>
+              <option value="rapido">⚡ Rápido (1.2s a 2.0s)</option>
+              <option value="cauteloso">🛡️ Seguro (2.5s a 4.5s)</option>
+              <option value="custom">⚙️ Personalizado</option>
+            </select>
+          </div>
           <div style="display:flex; align-items:center; gap:8px;">
             <span class="pje-footer-court-tag">TJBA 2º Grau</span>
             <span class="pje-resize-handle" title="Arraste pelo canto para redimensionar (largura e altura)">⤡</span>
@@ -959,12 +1327,34 @@
       <div class="pje-minibar" id="pje-minibar" title="Clique para expandir o painel">
         <span class="pje-status-dot idle" id="pje-mini-dot"></span>
         <span class="pje-minibar-text" id="pje-mini-text">⚖️ PJe Voto: Pronto</span>
+        <button class="pje-minibar-close" id="pje-mini-close" title="Ocultar painel (Alt+V para reabrir)">✕</button>
       </div>
     `;
     document.body.appendChild(root);
     setupWidgetEvents();
     setupDraggableCard();
     renderRelatoresList();
+    updateSoundButtonUi();
+    updateSpeedSelectorUi();
+
+    // Estado inicial inteligente:
+    // Na tela de sessão (sessao.seam), expande pronto para votação.
+    // Fora dela (ex.: dev.seam / dashboard), inicia MINIMIZADO como pílula para não obstruir.
+    const isSessionUrl = /sessao/i.test(location.href) || /sessao\.seam/i.test(location.pathname);
+    let savedState = null;
+    try { savedState = sessionStorage.getItem('pje_panel_state'); } catch (e) {}
+
+    if (savedState === 'closed') {
+      root.style.display = 'none';
+    } else if (savedState === 'minimized') {
+      minimizePanel();
+    } else if (savedState === 'expanded' && isSessionUrl) {
+      restorePanel();
+    } else if (isSessionUrl) {
+      restorePanel();
+    } else {
+      minimizePanel();
+    }
   }
 
   function setupDraggableCard() {
@@ -1020,39 +1410,7 @@
 
   function setupWidgetEvents() {
     const $ = (id) => document.getElementById(id);
-    const card = $('pje-card');
     const minibar = $('pje-minibar');
-    const root = $('pje-voto-root');
-
-    function minimizePanel() {
-      if (!card || !minibar) return;
-      card.classList.add('pje-minimized');
-      card.setAttribute('data-minimized', 'true');
-      card.style.setProperty('display', 'none', 'important');
-      minibar.classList.add('pje-visible');
-      minibar.setAttribute('data-visible', 'true');
-      minibar.style.setProperty('display', 'inline-flex', 'important');
-    }
-
-    function restorePanel() {
-      if (!card || !minibar) return;
-      card.classList.remove('pje-minimized');
-      card.removeAttribute('data-minimized');
-      card.style.setProperty('display', 'flex', 'important');
-      card.style.setProperty('flex-direction', 'column', 'important');
-      minibar.classList.remove('pje-visible');
-      minibar.removeAttribute('data-visible');
-      minibar.style.setProperty('display', 'none', 'important');
-
-      // Garante que o painel caiba na tela horizontalmente se a janela foi redimensionada
-      if (root && root.style.left && root.style.left !== 'auto') {
-        const curLeft = parseFloat(root.style.left);
-        const maxLeft = Math.max(10, window.innerWidth - 410);
-        if (curLeft > maxLeft) {
-          root.style.left = maxLeft + 'px';
-        }
-      }
-    }
 
     $('pje-btn-start-session').addEventListener('click', () => { updateUiStatus('running'); sendCmd('START'); });
     $('pje-btn-pause').addEventListener('click', () => sendCmd('PAUSE'));
@@ -1063,12 +1421,42 @@
     $('pje-btn-clear-votos')?.addEventListener('click', clearVotedRecords);
     $('pje-filter-votos-view')?.addEventListener('change', updateUiVotedTab);
 
-    $('pje-btn-minimize').addEventListener('click', (e) => {
+    $('pje-speed-select')?.addEventListener('change', (e) => {
+      const val = e.target.value;
+      config.speedProfile = val;
+      if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+        chrome.storage.local.set({ speedProfile: val });
+      }
+      const profName = (SPEED_PROFILES[val] && SPEED_PROFILES[val].name) || val;
+      addLog(`Perfil de velocidade alterado para: ${profName}`, 'info');
+    });
+
+    $('pje-btn-sound')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      config.soundAlerts = !config.soundAlerts;
+      updateSoundButtonUi();
+      if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+        chrome.storage.local.set({ soundAlerts: config.soundAlerts });
+      }
+      addLog(`Sinais sonoros e música: ${config.soundAlerts ? 'ATIVADOS 🔊' : 'DESATIVADOS 🔇'}.`, 'info');
+    });
+
+    $('pje-btn-minimize')?.addEventListener('click', (e) => {
       e.stopPropagation();
       minimizePanel();
     });
-    minibar.addEventListener('click', () => {
+    $('pje-btn-close')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      closePanel();
+    });
+    minibar?.addEventListener('click', (e) => {
+      if (e.target && e.target.id === 'pje-mini-close') return;
       restorePanel();
+    });
+    $('pje-mini-close')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      closePanel();
     });
 
     $('pje-btn-add-relator').addEventListener('click', () => {
@@ -1463,18 +1851,7 @@
   function showConfirmUi(plan) {
     const box = document.getElementById('pje-confirm');
     if (!box) return;
-    const card = document.getElementById('pje-card');
-    if (card && (card.classList.contains('pje-minimized') || card.style.display === 'none')) {
-      card.classList.remove('pje-minimized');
-      card.removeAttribute('data-minimized');
-      card.style.setProperty('display', 'flex', 'important');
-      card.style.setProperty('flex-direction', 'column', 'important');
-      if (mini) {
-        mini.classList.remove('pje-visible');
-        mini.removeAttribute('data-visible');
-        mini.style.setProperty('display', 'none', 'important');
-      }
-    }
+    restorePanel();
     box.textContent = '';
     const h = document.createElement('div');
     h.style.fontWeight = 'bold';
@@ -1665,6 +2042,10 @@
       };
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', render);
       else render();
+    }
+    if (IS_WORKER && !IS_TOP) {
+      toTop({ kind: 'SESSION_OPENED' });
+      setTimeout(() => toTop({ kind: 'SESSION_OPENED' }), 600);
     }
   }
 

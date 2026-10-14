@@ -5,8 +5,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   const relatoresCountEl = document.getElementById('relatores-count');
   const newRelatorInput = document.getElementById('new-relator-input');
   const addRelatorBtn = document.getElementById('add-relator-btn');
-  const voteDelaySelect = document.getElementById('vote-delay');
-  const batchPauseSelect = document.getElementById('batch-pause');
+  const speedProfileSelect = document.getElementById('speed-profile');
+  const customSpeedFields = document.getElementById('custom-speed-fields');
+  const customMinDelayInput = document.getElementById('custom-min-delay');
+  const customMaxDelayInput = document.getElementById('custom-max-delay');
+  const customMinBatchInput = document.getElementById('custom-min-batch');
+  const customMaxBatchInput = document.getElementById('custom-max-batch');
   const soundAlertsCheckbox = document.getElementById('sound-alerts');
 
   // Load configuration
@@ -19,8 +23,16 @@ document.addEventListener('DOMContentLoaded', async () => {
     "Paulo Alberto Nunes Chenaud"
   ];
 
-  if (data.delayVoteMs) voteDelaySelect.value = String(data.delayVoteMs);
-  if (data.pauseBatchMs) batchPauseSelect.value = String(data.pauseBatchMs);
+  if (data.speedProfile && speedProfileSelect) {
+    speedProfileSelect.value = data.speedProfile;
+  }
+  if (customSpeedFields) {
+    customSpeedFields.style.display = speedProfileSelect.value === 'custom' ? 'flex' : 'none';
+  }
+  if (data.customMinDelay && customMinDelayInput) customMinDelayInput.value = (data.customMinDelay / 1000).toFixed(1);
+  if (data.customMaxDelay && customMaxDelayInput) customMaxDelayInput.value = (data.customMaxDelay / 1000).toFixed(1);
+  if (data.customMinBatchPause && customMinBatchInput) customMinBatchInput.value = (data.customMinBatchPause / 1000).toFixed(1);
+  if (data.customMaxBatchPause && customMaxBatchInput) customMaxBatchInput.value = (data.customMaxBatchPause / 1000).toFixed(1);
   if (data.soundAlerts !== undefined) soundAlertsCheckbox.checked = data.soundAlerts;
 
   function renderRelatores() {
@@ -67,18 +79,57 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (e.key === 'Enter') addRelatorBtn.click();
   });
 
-  // Save Settings Changes
-  voteDelaySelect.addEventListener('change', async () => {
-    await chrome.storage.local.set({ delayVoteMs: parseInt(voteDelaySelect.value) });
+  // Save Speed Profile & Timing Changes
+  speedProfileSelect?.addEventListener('change', async () => {
+    const val = speedProfileSelect.value;
+    if (customSpeedFields) {
+      customSpeedFields.style.display = val === 'custom' ? 'flex' : 'none';
+    }
+    await chrome.storage.local.set({ speedProfile: val });
   });
 
-  batchPauseSelect.addEventListener('change', async () => {
-    await chrome.storage.local.set({ pauseBatchMs: parseInt(batchPauseSelect.value) });
+  async function saveCustomSpeeds() {
+    const minDelay = Math.max(500, Math.round(parseFloat(customMinDelayInput.value || 1.8) * 1000));
+    const maxDelay = Math.max(minDelay, Math.round(parseFloat(customMaxDelayInput.value || 3.2) * 1000));
+    const minBatch = Math.max(500, Math.round(parseFloat(customMinBatchInput.value || 2.0) * 1000));
+    const maxBatch = Math.max(minBatch, Math.round(parseFloat(customMaxBatchInput.value || 3.8) * 1000));
+    await chrome.storage.local.set({
+      customMinDelay: minDelay,
+      customMaxDelay: maxDelay,
+      customMinBatchPause: minBatch,
+      customMaxBatchPause: maxBatch
+    });
+  }
+
+  [customMinDelayInput, customMaxDelayInput, customMinBatchInput, customMaxBatchInput].forEach(inp => {
+    inp?.addEventListener('change', saveCustomSpeeds);
   });
 
   soundAlertsCheckbox.addEventListener('change', async () => {
     await chrome.storage.local.set({ soundAlerts: soundAlertsCheckbox.checked });
   });
+
+  // Panel Control Buttons
+  const showPanelBtn = document.getElementById('show-panel-btn');
+  const hidePanelBtn = document.getElementById('hide-panel-btn');
+
+  async function sendToActivePjeTab(action) {
+    try {
+      const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (tabs && tabs[0] && tabs[0].id) {
+        chrome.tabs.sendMessage(tabs[0].id, { action });
+      }
+    } catch (e) {
+      console.warn('Não foi possível enviar comando para a aba:', e);
+    }
+  }
+
+  if (showPanelBtn) {
+    showPanelBtn.addEventListener('click', () => sendToActivePjeTab('RESTORE_PANEL'));
+  }
+  if (hidePanelBtn) {
+    hidePanelBtn.addEventListener('click', () => sendToActivePjeTab('CLOSE_PANEL'));
+  }
 
   renderRelatores();
 });
