@@ -33,7 +33,7 @@
   if (window.__PJE_VOTO_INJECTED__) return;
   window.__PJE_VOTO_INJECTED__ = true;
 
-  const VERSION = '1.6.5';
+  const VERSION = '1.6.7';
 
   function isPjePage() {
     const host = location.hostname.toLowerCase();
@@ -125,6 +125,12 @@
     vistaKeywords: ['pedido de vista', 'vista', 'com vista'],
     destaqueKeywords: ['destaque', 'com destaque', 'pedido de destaque'],
     retiradaKeywords: ['retirada de pauta', 'retirado de pauta', 'retirar de pauta'],
+    votoNaoLiberadoKeywords: [
+      'o relator nao proferiu ou nao liberou o voto',
+      'nao proferiu ou nao liberou o voto',
+      'nao liberou o voto',
+      'nao proferiu voto'
+    ],
     // Só são procurados em diálogos/janelas visíveis (e o 503 no título/início da página)
     emergencyHaltKeywords: ['service temporarily unavailable', 'assinatura digital', 'certificado', 'digite o pin', 'senha do token', 'pjeoffice']
   };
@@ -197,7 +203,7 @@
     return m ? m[1].trim() : '';
   }
 
-  // Igualdade do nome (sem título/acento) ou um nome contido por inteiro no outro, com >= 2 palavras.
+  // Igualdade exata do nome do magistrado (sem título/acento), ou igualdade exata de todas as palavras significativas.
   // Retorna o item da lista que casou (truthy) ou null.
   function matchTrustedRelator(relatorName) {
     const n = phraseNorm(relatorName);
@@ -207,9 +213,10 @@
       const c = phraseNorm(trusted);
       if (!c) continue;
       if (c === n) return trusted;
+      // Para nomes de pessoas, só aceita se ambos tiverem pelo menos 2 palavras e forem exatamente iguais no conjunto
       const ct = c.split(' ').filter((x) => x.length > 2);
-      if (ct.length >= 2 && nt.length >= 2) {
-        if (ct.every((x) => nt.includes(x)) || nt.every((x) => ct.includes(x))) return trusted;
+      if (ct.length >= 2 && nt.length >= 2 && ct.length === nt.length) {
+        if (ct.every((x) => nt.includes(x)) && nt.every((x) => ct.includes(x))) return trusted;
       }
     }
     return null;
@@ -220,28 +227,39 @@
     return stripTitulo(s).replace(/[^a-z0-9]+/g, ' ').trim();
   }
 
-  // PRIORIDADE: cabeçalho da COLUNA DA ESQUERDA (órgão julgador).
-  // 1) algum item da lista aparece como frase inteira no cabeçalho; 2) reserva: comparação por palavras
-  //    com o órgão julgador (antes do " - ") ou com o magistrado (depois do " - ").
+  // PRIORIDADE E REGRA RESTRITA: cabeçalho da COLUNA DA ESQUERDA (órgão julgador).
+  // Exige que o nome cadastrado na lista seja correspondente ao órgão julgador exato:
+  // 1) O cabeçalho completo normalizado é exatamente igual ao item cadastrado; OU
+  // 2) A parte do órgão julgador (antes do " - ") é exatamente igual ao item cadastrado; OU
+  // 3) O nome do magistrado do órgão julgador (depois do " - ") é exatamente igual ao item cadastrado.
+  // NÃO faz busca por pedaços soltos de palavras nem faz varredura no texto inteiro da linha (fullText).
   function findTrustedMatch(det) {
-    const h = ` ${phraseNorm(det.header)} `;
-    const f = ` ${phraseNorm(det.fullText || '')} `;
+    const normHeader = phraseNorm(det.header);
+    const normOrgao = phraseNorm(det.orgaoJulgador);
+    const normMagistrado = phraseNorm(det.magistrado);
 
-    if (h.trim()) {
-      for (const t of config.trustedRelatores) {
-        const c = phraseNorm(t);
-        if (c && c.split(' ').length >= 2 && h.includes(` ${c} `)) return t;
-      }
-    }
-    const byParts = matchTrustedRelator(det.orgaoJulgador) || matchTrustedRelator(det.magistrado) || matchTrustedRelator(det.relatorName);
-    if (byParts) return byParts;
+    if (!normHeader && !normOrgao && !normMagistrado) return null;
 
-    if (f.trim()) {
-      for (const t of config.trustedRelatores) {
-        const c = phraseNorm(t);
-        if (c && c.split(' ').length >= 2 && f.includes(` ${c} `)) return t;
-      }
+    for (const t of config.trustedRelatores) {
+      const c = phraseNorm(t);
+      if (!c) continue;
+
+      // 1. Casamento exato com o cabeçalho completo da esquerda
+      if (normHeader && normHeader === c) return t;
+
+      // 2. Casamento exato com a parte do órgão (antes do "-")
+      if (normOrgao && normOrgao === c) return t;
+
+      // 3. Casamento exato com o magistrado daquele órgão (depois do "-")
+      if (normMagistrado && normMagistrado === c) return t;
     }
+
+    // 4. Verificação de segurança estrita por nome do magistrado (sem falsos positivos de substring)
+    if (normMagistrado) {
+      const matchMag = matchTrustedRelator(det.magistrado);
+      if (matchMag) return matchMag;
+    }
+
     return null;
   }
 
@@ -542,6 +560,7 @@
 
     let manualReason = null;
     const groups = [
+      ['Voto não liberado pelo relator', config.votoNaoLiberadoKeywords],
       ['Divergência', config.divergenciaKeywords],
       ['Pedido de Vista', config.vistaKeywords],
       ['Destaque', config.destaqueKeywords],
@@ -550,8 +569,17 @@
     // "Boa Vista", "Bela Vista" etc. (municípios/endereços nas partes) não são "pedido de vista"
     const normKw = norm.replace(/\b(boa|bela|linda|alta) vista\b/g, ' ');
     for (const [rotulo, kws] of groups) {
-      const kw = kws.find((k) => containsWord(normKw, k));
-      if (kw) { manualReason = `${rotulo} (${kw})`; break; }
+      const kw = kws.find((k) => containsWord(normKw, k) || normKw.includes(normalizeText(k)));
+      if (kw) { manualReason = `${rotulo} ("${kw}")`; break; }
+    }
+
+    // Dupla checagem no texto visível de toda a linha (caso o aviso esteja em outra coluna adjacente)
+    if (!manualReason) {
+      const rowNorm = normalizeText(tr.innerText || '');
+      const unreleased = config.votoNaoLiberadoKeywords.find((k) => rowNorm.includes(normalizeText(k)));
+      if (unreleased) {
+        manualReason = `Voto não liberado pelo relator ("${unreleased}")`;
+      }
     }
 
     const orgaoEl = tr.querySelector('[id$=":tbplacar_:orgaoPlacar"]');
