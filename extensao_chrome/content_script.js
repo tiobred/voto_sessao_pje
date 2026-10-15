@@ -1422,6 +1422,22 @@
     }
   }
 
+  function toggleMaximizePanel() {
+    const card = document.getElementById('pje-card');
+    const root = document.getElementById('pje-voto-root');
+    const btn = document.getElementById('pje-btn-expand-height');
+    if (!card || !root) return;
+
+    if (card.classList.contains('pje-maximized')) {
+      card.classList.remove('pje-maximized');
+      if (btn) { btn.textContent = '⤢'; btn.title = 'Expandir Altura Total'; }
+    } else {
+      card.classList.add('pje-maximized');
+      root.style.top = '16px';
+      if (btn) { btn.textContent = '⤡'; btn.title = 'Restaurar Altura Padrão'; }
+    }
+  }
+
   function buildFloatingWidget() {
     if (document.getElementById('pje-voto-root')) return;
 
@@ -1430,13 +1446,14 @@
     // Estático (sem dados vindos da página): seguro usar innerHTML aqui
     root.innerHTML = `
       <div class="pje-floating-card" id="pje-card">
-        <div class="pje-card-header" id="pje-drag-handle" title="Arraste para mover o painel">
+        <div class="pje-card-header" id="pje-drag-handle" title="Arraste para mover o painel ou dê duplo clique para expandir altura total">
           <div class="pje-header-title">
             <span class="pje-header-icon">⚖️</span>
             <span>PJe Voto Auto <small style="font-size:10px; color:#38bdf8; font-weight:normal;">v${VERSION} TJBA</small></span>
           </div>
           <div class="pje-header-actions">
             <button class="pje-btn-icon" id="pje-btn-sound" title="Alternar som / música">🔊</button>
+            <button class="pje-btn-icon" id="pje-btn-expand-height" title="Expandir/Restaurar Altura Total">⤢</button>
             <button class="pje-btn-icon" id="pje-btn-minimize" title="Minimizar para pílula">─</button>
             <button class="pje-btn-icon pje-btn-close" id="pje-btn-close" title="Fechar painel (Alt+V para reabrir)">✕</button>
           </div>
@@ -1448,64 +1465,65 @@
           </div>
           <div class="pje-profile-tag">Des. Raimundo Nonato</div>
         </div>
-        <div class="pje-counters-grid">
-          <div class="pje-counter-item"><div class="pje-counter-val voted" id="cnt-voted">0</div><div class="pje-counter-lbl">Votados</div></div>
-          <div class="pje-counter-item"><div class="pje-counter-val skipped-crit" id="cnt-crit">0</div><div class="pje-counter-lbl">Atenção</div></div>
-          <div class="pje-counter-item"><div class="pje-counter-val skipped-rel" id="cnt-rel">0</div><div class="pje-counter-lbl">Outro Rel.</div></div>
-          <div class="pje-counter-item"><div class="pje-counter-val already" id="cnt-already">0</div><div class="pje-counter-lbl">Já Votados</div></div>
-        </div>
-        <div id="pje-confirm" style="display:none; margin:8px 12px; padding:10px; border:2px solid #f59e0b; border-radius:8px; background:rgba(245,158,11,.12); font-size:12px; line-height:1.4;"></div>
-        <div class="pje-actions-container">
-          <button class="pje-btn pje-btn-primary" id="pje-btn-start-session" style="font-size:13.5px; padding:11px; font-weight:bold; letter-spacing:0.3px; background:linear-gradient(135deg, #0284c7, #0369a1); border:none; box-shadow:0 3px 10px rgba(2,132,199,0.4);" title="Filtra 'Situação do voto = Não', pesquisa e vota nesta sessão">
-            ▶ VOTAR NESTA SESSÃO
-          </button>
-          <div class="pje-btn-group-primary" style="margin-top:6px; display:flex; gap:6px;">
-            <button class="pje-btn pje-btn-pause" id="pje-btn-pause" style="flex:1;" disabled>⏸ Pausar</button>
-            <button class="pje-btn pje-btn-stop" id="pje-btn-stop" style="flex:1;" disabled>⏹ Parar (Esc)</button>
-          </div>
-        </div>
         <div class="pje-tabs-header">
-          <button class="pje-tab-btn active" data-tab="logs">📋 Histórico</button>
-          <button class="pje-tab-btn" data-tab="votos">✓ Votados <span class="pje-tab-badge" id="cnt-tab-votos">0</span></button>
+          <button class="pje-tab-btn active" data-tab="voto">⚡ Votação</button>
           <button class="pje-tab-btn" data-tab="criterios">🎯 Critérios <span class="pje-tab-badge" id="cnt-tab-rules">0</span></button>
+          <button class="pje-tab-btn" data-tab="votos">✓ Votados <span class="pje-tab-badge" id="cnt-tab-votos">0</span></button>
+          <button class="pje-tab-btn" data-tab="logs">📋 Histórico</button>
         </div>
-        <div class="pje-tab-content" id="tab-logs">
-          <div class="pje-log-list" id="pje-logs-container">
-            <div class="pje-log-item info">Versão ${VERSION} ativa. Abra uma sessão e clique em "▶ VOTAR NESTA SESSÃO".</div>
+
+        <!-- ABA 1: SESSÃO & VOTAÇÃO -->
+        <div class="pje-tab-content" id="tab-voto">
+          <div class="pje-counters-grid">
+            <div class="pje-counter-item"><div class="pje-counter-val voted" id="cnt-voted">0</div><div class="pje-counter-lbl">Votados</div></div>
+            <div class="pje-counter-item"><div class="pje-counter-val skipped-crit" id="cnt-crit">0</div><div class="pje-counter-lbl">Atenção</div></div>
+            <div class="pje-counter-item"><div class="pje-counter-val skipped-rel" id="cnt-rel">0</div><div class="pje-counter-lbl">Outro Rel.</div></div>
+            <div class="pje-counter-item"><div class="pje-counter-val already" id="cnt-already">0</div><div class="pje-counter-lbl">Já Votados</div></div>
           </div>
-        </div>
-        <div class="pje-tab-content" id="tab-votos" style="display: none;">
-          <div class="pje-votos-header-bar">
-            <span class="pje-votos-header-lbl">Filtrar por Desembargador:</span>
-            <button class="pje-btn-clear" id="pje-btn-clear-votos" title="Limpar histórico de processos votados">🗑 Limpar lista</button>
+
+          <div class="pje-active-rules-summary" id="pje-summary-rules-card" title="Clique para gerenciar os critérios de voto">
+            <div style="display:flex; align-items:center; gap:10px;">
+              <span style="font-size:22px;">🎯</span>
+              <div>
+                <div style="font-weight:700; font-size:13.5px; color:#f8fafc;" id="pje-summary-rules-title">Critérios de Votação em Vigor</div>
+                <div style="font-size:12px; color:#94a3b8;" id="pje-summary-rules-desc">Carregando critérios...</div>
+              </div>
+            </div>
+            <button type="button" class="pje-btn-link-criterios" id="pje-btn-go-to-criterios">Configurar Critérios →</button>
           </div>
-          <div class="pje-votos-select-container">
-            <select class="pje-select-full" id="pje-filter-votos-view" title="Filtrar processos exibidos por Desembargador">
-              <option value="ALL">Todos os Desembargadores (Agrupado)</option>
-            </select>
-          </div>
-          <div class="pje-voted-list" id="pje-voted-container">
-            <div class="pje-empty-state">Nenhum processo votado registrado nesta sessão.</div>
-          </div>
-          <div class="pje-votos-actions">
-            <button class="pje-btn-excel-tab" id="pje-btn-export-excel-tab" title="Baixar relatório formatado em Excel (.xls)">
-              📊 Baixar Planilha Excel (.xls)
+
+          <div id="pje-confirm" style="display:none; margin:4px 0; padding:12px; border:2px solid #f59e0b; border-radius:8px; background:rgba(245,158,11,.15); font-size:13px; line-height:1.4;"></div>
+
+          <div class="pje-actions-container" style="padding:0; margin-top:2px;">
+            <button class="pje-btn pje-btn-primary" id="pje-btn-start-session" style="font-size:15px; padding:13px; font-weight:700; letter-spacing:0.3px; background:linear-gradient(135deg, #0284c7, #0369a1); border:none; box-shadow:0 4px 14px rgba(2,132,199,0.45);" title="Filtra 'Situação do voto = Não', pesquisa e vota nesta sessão">
+              ▶ VOTAR NESTA SESSÃO
             </button>
-            <button class="pje-btn-csv-tab" id="pje-btn-export-csv-tab" title="Baixar em CSV">
-              📥 CSV
-            </button>
+            <div class="pje-btn-group-primary" style="margin-top:6px; display:flex; gap:8px;">
+              <button class="pje-btn pje-btn-pause" id="pje-btn-pause" style="flex:1;" disabled>⏸ Pausar</button>
+              <button class="pje-btn pje-btn-stop" id="pje-btn-stop" style="flex:1;" disabled>⏹ Parar (Esc)</button>
+            </div>
+          </div>
+
+          <div class="pje-mini-log-box">
+            <div class="pje-mini-log-title">Últimas Ações da Sessão:</div>
+            <div class="pje-mini-log-feed" id="pje-mini-logs-feed">
+              <div class="pje-log-item info">Pronto para iniciar. Clique em "▶ VOTAR NESTA SESSÃO" para começar.</div>
+            </div>
           </div>
         </div>
+
+        <!-- ABA 2: CRITÉRIOS (Espaço Dedicado Total) -->
         <div class="pje-tab-content" id="tab-criterios" style="display: none;">
           <div class="pje-criterios-header-bar">
-            <div class="pje-criterios-main-title">🎯 Regras de Votação Automática</div>
-            <div class="pje-criterios-subtitle">O robô votará "Acompanha o relator" quando o processo atender a qualquer regra ativa abaixo.</div>
+            <div class="pje-criterios-main-title">🎯 Regras de Acompanhamento de Voto</div>
+            <div class="pje-criterios-subtitle">O robô votará "Acompanha o relator" quando o processo atender a qualquer critério ativo abaixo.</div>
           </div>
 
           <button type="button" class="pje-btn-open-add-rule" id="pje-btn-show-add-drawer">
             ➕ Adicionar Novo Critério
           </button>
 
+          <!-- Drawer de Cadastro -->
           <div class="pje-add-rule-card" id="pje-add-rule-drawer" style="display: none;">
             <div class="pje-add-rule-header">
               <span class="pje-add-rule-title">➕ Configurar Novo Critério de Voto</span>
@@ -1516,7 +1534,7 @@
                 <span>🏛️ Órgão Julgador ou Relator:</span>
                 <span class="pje-label-hint">(Deixe vazio para QUALQUER)</span>
               </label>
-              <input type="text" class="pje-input-large" id="pje-rule-orgao" placeholder="Ex: 2ª Vice Presidência Órgão Especial..." />
+              <input type="text" class="pje-input-large" id="pje-rule-orgao" placeholder="Ex: 2ª Vice Presidência Órgão Especial ou Des. Mario Albiani..." />
             </div>
             <div class="pje-rule-form-group">
               <label class="pje-rule-label">
@@ -1545,11 +1563,11 @@
                 <span>🔍 Palavras-chave no Assunto ou Ementa:</span>
                 <span class="pje-label-hint">(Opcional)</span>
               </label>
-              <input type="text" class="pje-input-large" id="pje-rule-assunto" placeholder="Ex: Processo Legislativo, IPTU, Servidor..." />
+              <input type="text" class="pje-input-large" id="pje-rule-assunto" placeholder="Ex: Processo Legislativo, IPTU, Servidor Público..." />
             </div>
             <div class="pje-rule-drawer-actions">
               <button type="button" class="pje-btn-save-rule" id="pje-btn-add-rule">
-                ✔ Salvar Critério
+                ✔ Salvar Este Critério
               </button>
               <button type="button" class="pje-btn-cancel-rule" id="pje-btn-cancel-drawer">
                 Cancelar
@@ -1557,7 +1575,39 @@
             </div>
           </div>
 
+          <!-- Lista de Regras (sem nada espremendo!) -->
           <div class="pje-rules-list" id="pje-rules-container"></div>
+        </div>
+
+        <!-- ABA 3: PROCESSOS VOTADOS -->
+        <div class="pje-tab-content" id="tab-votos" style="display: none;">
+          <div class="pje-votos-header-bar">
+            <span class="pje-votos-header-lbl">Filtrar por Desembargador:</span>
+            <button class="pje-btn-clear" id="pje-btn-clear-votos" title="Limpar histórico de processos votados">🗑 Limpar lista</button>
+          </div>
+          <div class="pje-votos-select-container">
+            <select class="pje-select-full" id="pje-filter-votos-view" title="Filtrar processos exibidos por Desembargador">
+              <option value="ALL">Todos os Desembargadores (Agrupado)</option>
+            </select>
+          </div>
+          <div class="pje-voted-list" id="pje-voted-container">
+            <div class="pje-empty-state">Nenhum processo votado registrado nesta sessão.</div>
+          </div>
+          <div class="pje-votos-actions">
+            <button class="pje-btn-excel-tab" id="pje-btn-export-excel-tab" title="Baixar relatório formatado em Excel (.xls)">
+              📊 Baixar Planilha Excel (.xls)
+            </button>
+            <button class="pje-btn-csv-tab" id="pje-btn-export-csv-tab" title="Baixar em CSV">
+              📥 CSV
+            </button>
+          </div>
+        </div>
+
+        <!-- ABA 4: HISTÓRICO DE LOGS -->
+        <div class="pje-tab-content" id="tab-logs" style="display: none;">
+          <div class="pje-log-list" id="pje-logs-container">
+            <div class="pje-log-item info">Versão ${VERSION} ativa. Abra uma sessão e clique em "▶ VOTAR NESTA SESSÃO".</div>
+          </div>
         </div>
         <div class="pje-card-footer">
           <div style="display:flex; align-items:center; gap:6px;">
@@ -1764,15 +1814,36 @@
       addLog(`✓ Critério de votação adicionado: ${desc}`, 'success');
     });
 
+    $('pje-btn-expand-height')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleMaximizePanel();
+    });
+
+    $('pje-drag-handle')?.addEventListener('dblclick', (e) => {
+      if (e.target.closest('button')) return;
+      toggleMaximizePanel();
+    });
+
+    $('pje-btn-go-to-criterios')?.addEventListener('click', () => {
+      const tabBtn = document.querySelector('.pje-tab-btn[data-tab="criterios"]');
+      if (tabBtn) tabBtn.click();
+    });
+
+    $('pje-summary-rules-card')?.addEventListener('click', () => {
+      const tabBtn = document.querySelector('.pje-tab-btn[data-tab="criterios"]');
+      if (tabBtn) tabBtn.click();
+    });
+
     const tabs = document.querySelectorAll('.pje-tab-btn');
     tabs.forEach((tab) => {
       tab.addEventListener('click', () => {
         tabs.forEach((t) => t.classList.remove('active'));
         tab.classList.add('active');
         const target = tab.getAttribute('data-tab');
-        $('tab-logs').style.display = target === 'logs' ? 'flex' : 'none';
-        $('tab-votos').style.display = target === 'votos' ? 'flex' : 'none';
-        $('tab-criterios').style.display = target === 'criterios' ? 'flex' : 'none';
+        if ($('tab-voto')) $('tab-voto').style.display = target === 'voto' ? 'flex' : 'none';
+        if ($('tab-criterios')) $('tab-criterios').style.display = target === 'criterios' ? 'flex' : 'none';
+        if ($('tab-votos')) $('tab-votos').style.display = target === 'votos' ? 'flex' : 'none';
+        if ($('tab-logs')) $('tab-logs').style.display = target === 'logs' ? 'flex' : 'none';
       });
     });
   }
@@ -2144,6 +2215,8 @@
     const box = document.getElementById('pje-confirm');
     if (!box) return;
     restorePanel();
+    const tabVotoBtn = document.querySelector('.pje-tab-btn[data-tab="voto"]');
+    if (tabVotoBtn) tabVotoBtn.click();
     box.textContent = '';
     const h = document.createElement('div');
     h.style.fontWeight = 'bold';
@@ -2209,32 +2282,70 @@
 
   function updateUiLogs() {
     const container = document.getElementById('pje-logs-container');
-    if (!container) return;
-    container.textContent = '';
-    state.logs.slice(0, 50).forEach((log) => {
-      const row = document.createElement('div');
-      row.className = `pje-log-item ${String(log.type).replace(/[^a-z]/g, '')}`;
-      const time = document.createElement('span');
-      time.className = 'pje-log-time';
-      time.textContent = `[${log.timestamp}]`;
-      const msg = document.createElement('span');
-      msg.textContent = ' ' + log.message; // texto vindo da página: sempre textContent
-      row.appendChild(time);
-      row.appendChild(msg);
-      container.appendChild(row);
-    });
+    if (container) {
+      container.textContent = '';
+      state.logs.slice(0, 50).forEach((log) => {
+        const row = document.createElement('div');
+        row.className = `pje-log-item ${String(log.type).replace(/[^a-z]/g, '')}`;
+        const time = document.createElement('span');
+        time.className = 'pje-log-time';
+        time.textContent = `[${log.timestamp}]`;
+        const msg = document.createElement('span');
+        msg.textContent = ' ' + log.message;
+        row.appendChild(time);
+        row.appendChild(msg);
+        container.appendChild(row);
+      });
+    }
+
+    const miniFeed = document.getElementById('pje-mini-logs-feed');
+    if (miniFeed) {
+      miniFeed.textContent = '';
+      const recent = state.logs.slice(-4).reverse();
+      if (recent.length === 0) {
+        miniFeed.innerHTML = '<div class="pje-log-item info">Pronto para iniciar. Clique em "▶ VOTAR NESTA SESSÃO".</div>';
+      } else {
+        recent.forEach((log) => {
+          const row = document.createElement('div');
+          row.className = `pje-log-item ${String(log.type).replace(/[^a-z]/g, '')}`;
+          const time = document.createElement('span');
+          time.className = 'pje-log-time';
+          time.textContent = `[${log.timestamp}]`;
+          const msg = document.createElement('span');
+          msg.textContent = ' ' + log.message;
+          row.appendChild(time);
+          row.appendChild(msg);
+          miniFeed.appendChild(row);
+        });
+      }
+    }
   }
 
   function renderRulesList() {
     const container = document.getElementById('pje-rules-container');
     const badgeTab = document.getElementById('cnt-tab-rules');
+    const rules = Array.isArray(config.votingRules) ? config.votingRules : [];
+    const activeCount = rules.filter((r) => r.enabled !== false).length;
+
     if (badgeTab) {
-      badgeTab.textContent = (config.votingRules || []).filter((r) => r.enabled !== false).length;
+      badgeTab.textContent = activeCount;
     }
+
+    const summaryTitle = document.getElementById('pje-summary-rules-title');
+    const summaryDesc = document.getElementById('pje-summary-rules-desc');
+    if (summaryTitle && summaryDesc) {
+      if (activeCount === 0) {
+        summaryTitle.textContent = 'Nenhum critério ativo';
+        summaryDesc.textContent = 'Clique para configurar critérios de votação';
+      } else {
+        summaryTitle.textContent = `${activeCount} Critério(s) de Votação Ativo(s)`;
+        summaryDesc.textContent = 'O robô votará quando atender a qualquer uma das regras';
+      }
+    }
+
     if (!container) return;
     container.textContent = '';
 
-    const rules = Array.isArray(config.votingRules) ? config.votingRules : [];
     if (rules.length === 0) {
       container.innerHTML = `
         <div class="pje-rules-empty-card">
