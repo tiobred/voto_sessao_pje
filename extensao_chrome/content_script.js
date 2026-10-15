@@ -742,22 +742,31 @@
 
   // Extrai o texto da Ementa / Voto / Relatório do Relator
   // Busca em:
-  // 1) Elementos painelVotoRelJulg dentro de tr
-  // 2) Linha subsequente de detalhe (nextElementSibling quando expandido no PJe)
-  // 3) Elementos associados pelo ID de processo (ex: relprocs:1116826:painelVotoRelJulg:j_id1100)
-  // 4) Conteúdo de texto expandido na célula
+  // 1) form:nth-of-type(4) e subsequentes na célula do processo (conforme gravação real do PJe)
+  // 2) Elementos painelVotoRelJulg dentro de tr
+  // 3) Linha subsequente de detalhe (nextElementSibling quando expandido no PJe)
+  // 4) Elementos associados pelo ID de processo (ex: relprocs:1116826:painelVotoRelJulg:j_id1100)
+  // 5) Conteúdo de texto expandido na célula
   function extractEmentaAndVoto(tr) {
     if (!tr) return '';
     const textParts = [];
+    const td2 = tr.querySelector(':scope > td:nth-of-type(2)') || tr;
 
-    // 1. Dentro do próprio tr
+    // 1. Formulários de detalhe expandidos em td2 (ex: form:nth-of-type(4) registrado no JSON do PJe)
+    const detailForms = td2.querySelectorAll('form:nth-of-type(4), form:nth-of-type(3), form:nth-of-type(5)');
+    detailForms.forEach((f) => {
+      const t = (f.innerText || f.textContent || '').trim();
+      if (t.length > 40) textParts.push(t);
+    });
+
+    // 2. Elementos com id contendo painelVotoRelJulg, votoRel, ementa dentro do próprio tr
     const insideEls = tr.querySelectorAll('[id*="painelVotoRelJulg"], [id*="painelVoto"], [id*="VotoRel"], [id*="votoRel"], [id*="ementa"], [id*="Ementa"]');
     insideEls.forEach((el) => {
       const t = (el.innerText || el.textContent || '').trim();
       if (t) textParts.push(t);
     });
 
-    // 2. Linha subsequente de detalhe (nextElementSibling quando expandido no PJe)
+    // 3. Linha subsequente de detalhe (nextElementSibling quando expandido no PJe)
     const nextTr = tr.nextElementSibling;
     if (nextTr && !cnjOf(nextTr)) {
       const subEls = nextTr.querySelectorAll('[id*="painelVotoRelJulg"], [id*="painelVoto"], [id*="VotoRel"], [id*="votoRel"], [id*="ementa"], [id*="Ementa"]');
@@ -766,10 +775,10 @@
         if (t) textParts.push(t);
       });
       const nextTxt = (nextTr.innerText || nextTr.textContent || '').trim();
-      if (nextTxt) textParts.push(nextTxt);
+      if (nextTxt && nextTxt.length > 40) textParts.push(nextTxt);
     }
 
-    // 3. Busca por qualquer PID ou número relprocs associado
+    // 4. Busca por qualquer PID ou número relprocs associado
     const pids = [];
     const checkId = (idStr) => {
       if (!idStr) return;
@@ -791,7 +800,7 @@
       });
     });
 
-    // 4. Elementos painelVotoRelJulg contidos no tr ou nextTr
+    // 5. Elementos painelVotoRelJulg contidos no tr ou nextTr
     const allPainelEls = document.querySelectorAll('[id*="painelVotoRelJulg"]');
     allPainelEls.forEach((el) => {
       if (tr.contains(el) || (nextTr && nextTr.contains(el))) {
@@ -800,8 +809,7 @@
       }
     });
 
-    // 5. Célula td2 com texto longo do voto renderizado
-    const td2 = tr.querySelector(':scope > td:nth-of-type(2)') || tr;
+    // 6. Célula td2 com texto longo do voto renderizado
     const rawTd2 = (td2.innerText || '').trim();
     if (rawTd2.length > 250) {
       textParts.push(rawTd2);
@@ -920,13 +928,18 @@
   }
 
   // Localiza a âncora que expande/recolhe a linha da ementa e voto do relator no PJe
-  // Baseado no elemento com o nome do Desembargador apontado pelo usuário:
-  // /html/body/div[3]/div/div/table/tbody/tr[2]/td/table/tbody/tr/td/div/table/tbody/tr[24]/td[2]/form[2]/table/tbody/tr[1]/td[2]/a
+  // Confirmado pela gravação real do PJe:
+  // a[id*="tbplacar_:orgaoPlacar"] ou a[name*="tbplacar_:orgaoPlacar"]
   function findExpandAnchor(tr) {
     if (!tr) return null;
     const td2 = tr.querySelector(':scope > td:nth-of-type(2)') || tr;
 
-    // 1. Busca via XPath relativo à linha (tr)
+    // 1. O elemento exato confirmado pela gravação real do PJe:
+    // id/name com sufixo :tbplacar_:orgaoPlacar
+    const exactPlacarAnchor = td2.querySelector('a[id*="tbplacar_:orgaoPlacar"], a[name*="tbplacar_:orgaoPlacar"], a[id$=":orgaoPlacar"], a[name$=":orgaoPlacar"], [id*="tbplacar_:orgaoPlacar"]');
+    if (exactPlacarAnchor) return exactPlacarAnchor;
+
+    // 2. Busca via XPath relativo à linha (tr)
     try {
       const xp = document.evaluate(
         './/td[2]//form[2]//table//tr[1]/td[2]//a | .//td[2]//form[2]//a | .//td[2]//form//table//tr[1]/td[2]//a',
@@ -938,14 +951,14 @@
       if (xp && xp.singleNodeValue) return xp.singleNodeValue;
     } catch (e) {}
 
-    // 2. Busca via seletor CSS específico da estrutura PJe
+    // 3. Busca via seletor CSS específico da estrutura PJe
     const cssA = td2.querySelector('form:nth-of-type(2) table tr:nth-of-type(1) td:nth-of-type(2) a') ||
                  td2.querySelector('form:nth-of-type(2) table td a') ||
                  td2.querySelector('form:nth-of-type(2) a') ||
                  td2.querySelector('form table tr td a');
     if (cssA) return cssA;
 
-    // 3. Qualquer <a> que contenha o nome do Desembargador / Magistrado na célula
+    // 4. Qualquer <a> que contenha o nome do Desembargador / Magistrado na célula
     const hd = parseHeader(td2);
     const magNorm = normalizeText(hd.magistrado || hd.orgaoJulgador || '');
     const allA = Array.from(td2.querySelectorAll('form table td a, form a, a'));
@@ -957,7 +970,7 @@
       if (matchMag) return matchMag;
     }
 
-    // 4. Fallback: qualquer link <a> dentro de td2 que não seja item de menu suspenso
+    // 5. Fallback: qualquer link <a> dentro de td2 que não seja item de menu suspenso
     const fallback = allA.find((a) => {
       const id = a.id || '';
       const cls = a.className || '';
@@ -969,7 +982,11 @@
   function clickAnchor(anchor) {
     if (!anchor) return false;
     anchor.scrollIntoView({ behavior: 'auto', block: 'nearest' });
-    realClick(anchor);
+    const opts = { bubbles: true, cancelable: true, view: window, button: 0 };
+    anchor.dispatchEvent(new MouseEvent('mouseover', opts));
+    anchor.dispatchEvent(new MouseEvent('mousedown', opts));
+    anchor.dispatchEvent(new MouseEvent('mouseup', opts));
+    anchor.dispatchEvent(new MouseEvent('click', opts));
     try {
       if (typeof anchor.click === 'function') {
         anchor.click();
@@ -979,20 +996,20 @@
   }
 
   // Expande a linha da ementa clicando na âncora (nome do Desembargador) e aguarda o carregamento do painel
-  async function ensureRowExpanded(tr, maxWaitMs = 3500) {
+  async function ensureRowExpanded(tr, maxWaitMs = 6000) {
     if (!tr) return '';
     let current = extractEmentaAndVoto(tr);
-    if (current && current.length > 20) return current;
+    if (current && current.length > 50) return current;
 
     const anchor = findExpandAnchor(tr);
     if (!anchor) return current;
 
     clickAnchor(anchor);
 
-    // Aguarda carregar via AJAX do RichFaces
+    // Aguarda carregar via AJAX do RichFaces (até 6s, checando a cada 200ms)
     await waitFor(() => {
       const e = extractEmentaAndVoto(tr);
-      return Boolean(e && e.length > 20);
+      return Boolean(e && e.length > 50);
     }, maxWaitMs, 200);
 
     return extractEmentaAndVoto(tr);
