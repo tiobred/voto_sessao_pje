@@ -350,12 +350,21 @@
       }
     }
 
-    // 3. Critério de Palavras-chave no Assunto / Ementa (se preenchido)
+    // 3. Critério de Palavras-chave no Assunto (se preenchido)
     const ruleAssunto = (rule.assunto || '').trim();
     if (ruleAssunto) {
-      const normAssuntoRow = normalizeText((det.assunto || '') + ' ' + (det.fullText || ''));
+      const normAssuntoRow = normalizeText(det.assunto || '');
       const normKeywords = normalizeText(ruleAssunto).split(/[,;]+/).map((k) => k.trim()).filter(Boolean);
       const hasAnyKw = normKeywords.some((kw) => containsWord(normAssuntoRow, kw) || normAssuntoRow.includes(kw));
+      if (!hasAnyKw) return null;
+    }
+
+    // 4. Critério de Palavras-chave na Ementa / Voto do Relator (se preenchido)
+    const ruleEmenta = (rule.ementa || '').trim();
+    if (ruleEmenta) {
+      const normEmentaRow = normalizeText(det.ementa || '');
+      const normKeywords = normalizeText(ruleEmenta).split(/[,;]+/).map((k) => k.trim()).filter(Boolean);
+      const hasAnyKw = normKeywords.some((kw) => containsWord(normEmentaRow, kw) || normEmentaRow.includes(kw));
       if (!hasAnyKw) return null;
     }
 
@@ -725,10 +734,22 @@
       assunto = lines.slice(idxCnjLine + 1).join(' ').trim();
     }
 
+    // Extração da Ementa / Voto do Relator (ex: //*[@id="relprocs:1116826:painelVotoRelJulg:j_id1100"])
+    const pid = pidOf(tr);
+    let ementa = '';
+    const ementaEl = tr.querySelector('[id*="painelVotoRelJulg"]') ||
+                     (pid ? document.querySelector(`[id^="relprocs:${pid}:painelVotoRelJulg"]`) : null) ||
+                     tr.querySelector('[id*="painelVotoRel"]') ||
+                     tr.querySelector('[id*="painelVoto"]') ||
+                     tr.querySelector('[id*="ementa"]');
+    if (ementaEl) {
+      ementa = (ementaEl.innerText || ementaEl.textContent || '').trim();
+    }
+
     return {
       element: tr,
-      pid: pidOf(tr),
-      processNum: cnj || ('PROC-' + pidOf(tr)),
+      pid: pid,
+      processNum: cnj || ('PROC-' + pid),
       header: hd.header,                 // coluna da esquerda completa (critério principal)
       orgaoJulgador: hd.orgaoJulgador,   // antes do " - "
       magistrado: hd.magistrado,         // depois do " - "
@@ -736,7 +757,8 @@
       relatorName: hd.magistrado || parseRelator(visible) || hd.orgaoJulgador,
       orgaoName: hd.orgaoJulgador,
       tipoVotoRelator,                  // Tipo de voto do relator (ex: "Procedente", "Conhecido e não provido")
-      assunto,                          // Linhas de assunto / ementa / partes
+      assunto,                          // Linhas de assunto / partes abaixo do CNJ
+      ementa,                           // Texto extraído do painelVotoRelJulg (Ementa / Voto do Relator)
       placarName: orgaoEl ? ownText(orgaoEl) : '',
       isAlreadyVoted: hasMenu(tr, 'Remover voto'),
       isNotVoter: norm.includes('nao votante'),
@@ -1360,6 +1382,8 @@
   // PAINEL FLUTUANTE (SOMENTE NO FRAME PRINCIPAL)
   // ======================================================================
 
+  let openDrawerForEdit = null;
+
   function minimizePanel() {
     const card = document.getElementById('pje-card');
     const minibar = document.getElementById('pje-minibar');
@@ -1523,10 +1547,11 @@
             ➕ Adicionar Novo Critério
           </button>
 
-          <!-- Drawer de Cadastro -->
+          <!-- Drawer de Cadastro / Edição -->
           <div class="pje-add-rule-card" id="pje-add-rule-drawer" style="display: none;">
+            <input type="hidden" id="pje-rule-editing-id" value="" />
             <div class="pje-add-rule-header">
-              <span class="pje-add-rule-title">➕ Configurar Novo Critério de Voto</span>
+              <span class="pje-add-rule-title" id="pje-add-rule-title">➕ Configurar Novo Critério de Voto</span>
               <button type="button" class="pje-btn-drawer-close" id="pje-btn-close-drawer" title="Fechar formulário">✕</button>
             </div>
             <div class="pje-rule-form-group">
@@ -1567,10 +1592,17 @@
             </div>
             <div class="pje-rule-form-group">
               <label class="pje-rule-label">
-                <span>🔍 Palavras-chave no Assunto ou Ementa:</span>
-                <span class="pje-label-hint">(Opcional)</span>
+                <span>🏷️ Palavras-chave no Assunto:</span>
+                <span class="pje-label-hint">(Linhas abaixo do CNJ - Opcional)</span>
               </label>
               <input type="text" class="pje-input-large" id="pje-rule-assunto" placeholder="Ex: Processo Legislativo, IPTU, Servidor Público..." />
+            </div>
+            <div class="pje-rule-form-group">
+              <label class="pje-rule-label">
+                <span>📑 Palavras-chave na Ementa / Voto:</span>
+                <span class="pje-label-hint">(Painel do Voto do Relator - Opcional)</span>
+              </label>
+              <input type="text" class="pje-input-large" id="pje-rule-ementa" placeholder="Ex: prescrição quinquenal, decadência, dano moral..." />
             </div>
             <div class="pje-rule-drawer-actions">
               <button type="button" class="pje-btn-save-rule" id="pje-btn-add-rule">
@@ -1769,11 +1801,48 @@
     const drawer = $('pje-add-rule-drawer');
     const btnShowDrawer = $('pje-btn-show-add-drawer');
 
-    function openDrawer() {
+    function resetRuleForm() {
+      const editingIdInput = $('pje-rule-editing-id');
+      if (editingIdInput) editingIdInput.value = '';
+      const drawerTitle = $('pje-add-rule-title');
+      if (drawerTitle) drawerTitle.textContent = '➕ Configurar Novo Critério de Voto';
+      const saveBtn = $('pje-btn-add-rule');
+      if (saveBtn) saveBtn.textContent = '✔ Salvar Este Critério';
+      const orgaoInput = $('pje-rule-orgao');
+      if (orgaoInput) orgaoInput.value = '';
+      const assuntoInput = $('pje-rule-assunto');
+      if (assuntoInput) assuntoInput.value = '';
+      const ementaInput = $('pje-rule-ementa');
+      if (ementaInput) ementaInput.value = '';
+      setCustomSelectValue('QUALQUER');
+    }
+
+    function openDrawer(isEdit = false) {
       if (drawer) drawer.style.display = 'flex';
       if (btnShowDrawer) btnShowDrawer.style.display = 'none';
+      if (!isEdit) resetRuleForm();
       setTimeout(() => $('pje-rule-orgao')?.focus(), 50);
+      const tabCrit = $('tab-criterios');
+      if (tabCrit) tabCrit.scrollTop = 0;
     }
+
+    openDrawerForEdit = function(rule) {
+      if (!rule) return;
+      openDrawer(true);
+      const editingIdInput = $('pje-rule-editing-id');
+      if (editingIdInput) editingIdInput.value = rule.id || '';
+      const drawerTitle = $('pje-add-rule-title');
+      if (drawerTitle) drawerTitle.textContent = '✏️ Editar Critério de Votação';
+      const saveBtn = $('pje-btn-add-rule');
+      if (saveBtn) saveBtn.textContent = '✔ Salvar Alterações';
+      const orgaoInput = $('pje-rule-orgao');
+      if (orgaoInput) orgaoInput.value = (rule.orgao && rule.orgao.toUpperCase() !== 'QUALQUER') ? rule.orgao : '';
+      const assuntoInput = $('pje-rule-assunto');
+      if (assuntoInput) assuntoInput.value = rule.assunto || '';
+      const ementaInput = $('pje-rule-ementa');
+      if (ementaInput) ementaInput.value = rule.ementa || '';
+      setCustomSelectValue(rule.tipoVoto || 'QUALQUER');
+    };
 
     // Componente Custom Dropdown de Tipo de Voto (100% no DOM, livre de bugs de camadas nativas do Chrome)
     const customSelectContainer = $('pje-custom-tipovoto-container');
@@ -1838,50 +1907,69 @@
       if (drawer) drawer.style.display = 'none';
       if (btnShowDrawer) btnShowDrawer.style.display = 'flex';
       toggleCustomSelect(false);
+      resetRuleForm();
     }
 
-    btnShowDrawer?.addEventListener('click', openDrawer);
+    btnShowDrawer?.addEventListener('click', () => openDrawer(false));
     $('pje-btn-close-drawer')?.addEventListener('click', closeDrawer);
-    $('pje-btn-cancel-drawer')?.addEventListener('click', () => {
-      setCustomSelectValue('QUALQUER');
-      closeDrawer();
-    });
+    $('pje-btn-cancel-drawer')?.addEventListener('click', closeDrawer);
 
     $('pje-btn-add-rule')?.addEventListener('click', () => {
+      const editingId = ($('pje-rule-editing-id')?.value || '').trim();
       const orgaoInput = $('pje-rule-orgao');
       const tipoVotoInput = $('pje-rule-tipovoto');
       const assuntoInput = $('pje-rule-assunto');
+      const ementaInput = $('pje-rule-ementa');
 
       const orgao = (orgaoInput?.value || '').trim();
       const tipoVoto = tipoVotoInput?.value || 'QUALQUER';
       const assunto = (assuntoInput?.value || '').trim();
+      const ementa = (ementaInput?.value || '').trim();
 
-      if (!orgao && tipoVoto === 'QUALQUER' && !assunto) {
-        alert('Por favor, informe ao menos um critério (Órgão julgador, Tipo de voto ou Palavras-chave no assunto).');
+      if (!orgao && tipoVoto === 'QUALQUER' && !assunto && !ementa) {
+        alert('Por favor, informe ao menos um critério (Órgão julgador, Tipo de voto, Palavras-chave no assunto ou Palavras-chave na ementa).');
         return;
       }
 
       if (!Array.isArray(config.votingRules)) config.votingRules = [];
-      const newRule = {
-        id: 'rule-' + Date.now(),
-        enabled: true,
-        orgao: orgao || 'QUALQUER',
-        tipoVoto,
-        assunto
-      };
 
-      config.votingRules.push(newRule);
+      if (editingId) {
+        // Atualização de regra existente
+        const targetRule = config.votingRules.find((r) => r.id === editingId);
+        if (targetRule) {
+          targetRule.orgao = orgao || 'QUALQUER';
+          targetRule.tipoVoto = tipoVoto;
+          targetRule.assunto = assunto;
+          targetRule.ementa = ementa;
+        } else {
+          config.votingRules.push({
+            id: editingId,
+            enabled: true,
+            orgao: orgao || 'QUALQUER',
+            tipoVoto,
+            assunto,
+            ementa
+          });
+        }
+        addLog(`✓ Critério atualizado: ${orgao || 'Qualquer'} [${tipoVoto}]`, 'success');
+      } else {
+        // Nova regra
+        const newRule = {
+          id: 'rule-' + Date.now(),
+          enabled: true,
+          orgao: orgao || 'QUALQUER',
+          tipoVoto,
+          assunto,
+          ementa
+        };
+        config.votingRules.push(newRule);
+        const desc = orgao ? orgao : (tipoVoto !== 'QUALQUER' ? `Voto: ${tipoVoto}` : (assunto ? `Assunto: ${assunto}` : `Ementa: ${ementa}`));
+        addLog(`✓ Critério de votação adicionado: ${desc}`, 'success');
+      }
+
       saveConfig();
       renderRulesList();
-
-      if (orgaoInput) orgaoInput.value = '';
-      if (assuntoInput) assuntoInput.value = '';
-      setCustomSelectValue('QUALQUER');
-
       closeDrawer();
-
-      const desc = orgao ? orgao : (tipoVoto !== 'QUALQUER' ? `Voto: ${tipoVoto}` : `Assunto: ${assunto}`);
-      addLog(`✓ Critério de votação adicionado: ${desc}`, 'success');
     });
 
     $('pje-btn-expand-height')?.addEventListener('click', (e) => {
@@ -2479,12 +2567,30 @@
         }
       });
 
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'pje-btn-edit';
+      editBtn.title = 'Editar este critério de votação';
+      editBtn.innerHTML = `
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none; display:block;">
+          <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
+          <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+        </svg>
+      `;
+      editBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (typeof openDrawerForEdit === 'function') {
+          openDrawerForEdit(rule);
+        }
+      });
+
       actions.appendChild(toggleBtn);
+      actions.appendChild(editBtn);
       actions.appendChild(delBtn);
       topRow.appendChild(actions);
       card.appendChild(topRow);
 
-      // Linha 2: Badges informativos (Tipo de Voto e Assunto)
+      // Linha 2: Badges informativos (Tipo de Voto, Assunto e Ementa)
       const tagsWrap = document.createElement('div');
       tagsWrap.className = 'pje-rule-tags-wrap';
 
@@ -2503,8 +2609,16 @@
       if (rule.assunto) {
         const tagAssunto = document.createElement('span');
         tagAssunto.className = 'pje-rule-tag assunto';
-        tagAssunto.innerHTML = `🔍 <b>Assunto:</b> ${escapeXml(rule.assunto)}`;
+        tagAssunto.innerHTML = `🏷️ <b>Assunto:</b> ${escapeXml(rule.assunto)}`;
         tagsWrap.appendChild(tagAssunto);
+      }
+
+      // Badge Ementa (se preenchido)
+      if (rule.ementa) {
+        const tagEmenta = document.createElement('span');
+        tagEmenta.className = 'pje-rule-tag ementa';
+        tagEmenta.innerHTML = `📑 <b>Ementa:</b> ${escapeXml(rule.ementa)}`;
+        tagsWrap.appendChild(tagEmenta);
       }
 
       card.appendChild(tagsWrap);
