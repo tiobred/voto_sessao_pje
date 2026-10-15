@@ -703,6 +703,150 @@
   background: rgba(30, 41, 59, 0.98) !important;
 }
 
+/* Componente Custom Select (Tipo de Voto) - Garante visibilidade e z-index total à frente de qualquer pop-up */
+.pje-custom-select-container {
+  position: relative;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.pje-custom-select-trigger {
+  width: 100%;
+  height: 42px;
+  background: rgba(30, 41, 59, 0.95);
+  border: 1.5px solid rgba(56, 189, 248, 0.4);
+  border-radius: 8px;
+  padding: 0 14px;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+  box-sizing: border-box;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  transition: all 0.2s ease;
+  user-select: none;
+}
+
+.pje-custom-select-trigger:hover,
+.pje-custom-select-trigger:focus,
+.pje-custom-select-trigger.pje-open {
+  border-color: #38bdf8 !important;
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.3) !important;
+  background: #1e293b;
+  outline: none;
+}
+
+.pje-custom-select-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #ffffff;
+  font-size: 14px;
+}
+
+.pje-custom-select-arrow {
+  font-size: 11px;
+  color: #38bdf8;
+  transition: transform 0.2s ease;
+  margin-left: 8px;
+  flex-shrink: 0;
+}
+
+.pje-custom-select-trigger.pje-open .pje-custom-select-arrow {
+  transform: rotate(180deg);
+}
+
+.pje-custom-select-dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  background: #0b1329 !important;
+  border: 2px solid #38bdf8 !important;
+  border-radius: 9px;
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.9), 0 0 24px rgba(56, 189, 248, 0.4);
+  max-height: 250px;
+  overflow-y: auto;
+  z-index: 2147483647 !important; /* Sempre à frente de tudo */
+  display: none;
+  flex-direction: column;
+  padding: 6px 0;
+  box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: #38bdf8 #0f172a;
+}
+
+.pje-custom-select-dropdown.pje-open {
+  display: flex !important;
+  animation: pje-fade-down 0.15s ease-out;
+}
+
+.pje-custom-select-dropdown::-webkit-scrollbar {
+  width: 6px;
+}
+
+.pje-custom-select-dropdown::-webkit-scrollbar-thumb {
+  background: #38bdf8;
+  border-radius: 4px;
+}
+
+.pje-custom-option {
+  padding: 10px 14px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #f1f5f9;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  transition: background 0.15s ease, color 0.15s ease;
+  min-height: 38px;
+  user-select: none;
+  box-sizing: border-box;
+}
+
+.pje-custom-option:hover {
+  background: #0284c7 !important;
+  color: #ffffff !important;
+}
+
+.pje-custom-option.pje-selected {
+  background: rgba(2, 132, 199, 0.35);
+  color: #38bdf8;
+  font-weight: 700;
+  border-left: 4px solid #38bdf8;
+}
+
+.pje-custom-option.pje-selected:hover {
+  background: #0284c7 !important;
+  color: #ffffff !important;
+}
+
+/* Fallback de alto contraste para qualquer select nativo do widget */
+#pje-voto-root select,
+#pje-floating-panel select,
+.pje-input-large select,
+.pje-select-full {
+  color-scheme: dark !important;
+}
+
+#pje-voto-root select option,
+#pje-floating-panel select option,
+.pje-input-large option,
+.pje-select-full option {
+  background-color: #0f172a !important;
+  color: #ffffff !important;
+  font-size: 13.5px !important;
+  padding: 8px 10px !important;
+}
+
 .pje-rule-drawer-actions {
   display: flex;
   gap: 10px;

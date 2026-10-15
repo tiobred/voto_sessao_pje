@@ -1540,23 +1540,30 @@
               <label class="pje-rule-label">
                 <span>📜 Tipo de Voto do Relator:</span>
               </label>
-              <select class="pje-input-large" id="pje-rule-tipovoto">
-                <option value="QUALQUER">⭐ Qualquer tipo de voto</option>
-                <option value="Procedente">✔ Procedente</option>
-                <option value="Improcedente">✖ Improcedente</option>
-                <option value="Procedente em parte">⚖️ Procedente em parte</option>
-                <option value="Conhecido e provido">✔ Conhecido e provido (Provido)</option>
-                <option value="Conhecido e não provido">✖ Conhecido e não provido (Não provido)</option>
-                <option value="Conhecido em parte e provido">⚖️ Conhecido em parte e provido</option>
-                <option value="Conhecido em parte e não provido">⚖️ Conhecido em parte e não provido</option>
-                <option value="Acolhido">✔ Acolhido</option>
-                <option value="Rejeitado">✖ Rejeitado</option>
-                <option value="Concedido">✔ Concedido</option>
-                <option value="Denegado">✖ Denegado</option>
-                <option value="Concessão em parte">⚖️ Concessão em parte</option>
-                <option value="Não conhecido">🚫 Não conhecido</option>
-                <option value="Prejudicado">⚠️ Prejudicado</option>
-              </select>
+              <div class="pje-custom-select-container" id="pje-custom-tipovoto-container">
+                <input type="hidden" id="pje-rule-tipovoto" value="QUALQUER" />
+                <button type="button" class="pje-custom-select-trigger" id="pje-rule-tipovoto-trigger" aria-haspopup="listbox" aria-expanded="false" title="Clique para escolher o tipo de voto">
+                  <span class="pje-custom-select-label" id="pje-rule-tipovoto-label">⭐ Qualquer tipo de voto</span>
+                  <span class="pje-custom-select-arrow">▼</span>
+                </button>
+                <div class="pje-custom-select-dropdown" id="pje-rule-tipovoto-dropdown" role="listbox">
+                  <div class="pje-custom-option pje-selected" data-value="QUALQUER">⭐ Qualquer tipo de voto</div>
+                  <div class="pje-custom-option" data-value="Procedente">✔ Procedente</div>
+                  <div class="pje-custom-option" data-value="Improcedente">✖ Improcedente</div>
+                  <div class="pje-custom-option" data-value="Procedente em parte">⚖️ Procedente em parte</div>
+                  <div class="pje-custom-option" data-value="Conhecido e provido">✔ Conhecido e provido (Provido)</div>
+                  <div class="pje-custom-option" data-value="Conhecido e não provido">✖ Conhecido e não provido (Não provido)</div>
+                  <div class="pje-custom-option" data-value="Conhecido em parte e provido">⚖️ Conhecido em parte e provido</div>
+                  <div class="pje-custom-option" data-value="Conhecido em parte e não provido">⚖️ Conhecido em parte e não provido</div>
+                  <div class="pje-custom-option" data-value="Acolhido">✔ Acolhido</div>
+                  <div class="pje-custom-option" data-value="Rejeitado">✖ Rejeitado</div>
+                  <div class="pje-custom-option" data-value="Concedido">✔ Concedido</div>
+                  <div class="pje-custom-option" data-value="Denegado">✖ Denegado</div>
+                  <div class="pje-custom-option" data-value="Concessão em parte">⚖️ Concessão em parte</div>
+                  <div class="pje-custom-option" data-value="Não conhecido">🚫 Não conhecido</div>
+                  <div class="pje-custom-option" data-value="Prejudicado">⚠️ Prejudicado</div>
+                </div>
+              </div>
             </div>
             <div class="pje-rule-form-group">
               <label class="pje-rule-label">
@@ -1768,14 +1775,77 @@
       setTimeout(() => $('pje-rule-orgao')?.focus(), 50);
     }
 
+    // Componente Custom Dropdown de Tipo de Voto (100% no DOM, livre de bugs de camadas nativas do Chrome)
+    const customSelectContainer = $('pje-custom-tipovoto-container');
+    const customSelectTrigger = $('pje-rule-tipovoto-trigger');
+    const customSelectDropdown = $('pje-rule-tipovoto-dropdown');
+    const customSelectLabel = $('pje-rule-tipovoto-label');
+    const customSelectInput = $('pje-rule-tipovoto');
+    const customSelectOptions = customSelectDropdown?.querySelectorAll('.pje-custom-option');
+
+    function toggleCustomSelect(forceOpen) {
+      if (!customSelectDropdown || !customSelectTrigger) return;
+      const isOpen = forceOpen !== undefined ? forceOpen : !customSelectDropdown.classList.contains('pje-open');
+      if (isOpen) {
+        customSelectDropdown.classList.add('pje-open');
+        customSelectTrigger.classList.add('pje-open');
+        customSelectTrigger.setAttribute('aria-expanded', 'true');
+      } else {
+        customSelectDropdown.classList.remove('pje-open');
+        customSelectTrigger.classList.remove('pje-open');
+        customSelectTrigger.setAttribute('aria-expanded', 'false');
+      }
+    }
+
+    function setCustomSelectValue(val) {
+      const targetVal = val || 'QUALQUER';
+      if (customSelectInput) customSelectInput.value = targetVal;
+      let targetText = '⭐ Qualquer tipo de voto';
+      customSelectOptions?.forEach((opt) => {
+        if (opt.getAttribute('data-value') === targetVal) {
+          opt.classList.add('pje-selected');
+          targetText = opt.textContent.trim();
+        } else {
+          opt.classList.remove('pje-selected');
+        }
+      });
+      if (customSelectLabel) customSelectLabel.textContent = targetText;
+      toggleCustomSelect(false);
+    }
+
+    customSelectTrigger?.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      toggleCustomSelect();
+    });
+
+    customSelectOptions?.forEach((opt) => {
+      opt.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const val = opt.getAttribute('data-value') || 'QUALQUER';
+        setCustomSelectValue(val);
+      });
+    });
+
+    document.addEventListener('click', (e) => {
+      if (customSelectContainer && !customSelectContainer.contains(e.target)) {
+        toggleCustomSelect(false);
+      }
+    });
+
     function closeDrawer() {
       if (drawer) drawer.style.display = 'none';
       if (btnShowDrawer) btnShowDrawer.style.display = 'flex';
+      toggleCustomSelect(false);
     }
 
     btnShowDrawer?.addEventListener('click', openDrawer);
     $('pje-btn-close-drawer')?.addEventListener('click', closeDrawer);
-    $('pje-btn-cancel-drawer')?.addEventListener('click', closeDrawer);
+    $('pje-btn-cancel-drawer')?.addEventListener('click', () => {
+      setCustomSelectValue('QUALQUER');
+      closeDrawer();
+    });
 
     $('pje-btn-add-rule')?.addEventListener('click', () => {
       const orgaoInput = $('pje-rule-orgao');
@@ -1806,7 +1876,7 @@
 
       if (orgaoInput) orgaoInput.value = '';
       if (assuntoInput) assuntoInput.value = '';
-      if (tipoVotoInput) tipoVotoInput.value = 'QUALQUER';
+      setCustomSelectValue('QUALQUER');
 
       closeDrawer();
 
