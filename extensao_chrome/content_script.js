@@ -919,6 +919,150 @@
     return true;
   }
 
+  // Localiza a âncora que expande/recolhe a linha da ementa e voto do relator no PJe
+  // Baseado no elemento com o nome do Desembargador apontado pelo usuário:
+  // /html/body/div[3]/div/div/table/tbody/tr[2]/td/table/tbody/tr/td/div/table/tbody/tr[24]/td[2]/form[2]/table/tbody/tr[1]/td[2]/a
+  function findExpandAnchor(tr) {
+    if (!tr) return null;
+    const td2 = tr.querySelector(':scope > td:nth-of-type(2)') || tr;
+
+    // 1. Busca via XPath relativo à linha (tr)
+    try {
+      const xp = document.evaluate(
+        './/td[2]//form[2]//table//tr[1]/td[2]//a | .//td[2]//form[2]//a | .//td[2]//form//table//tr[1]/td[2]//a',
+        tr,
+        null,
+        XPathResult.FIRST_ORDERED_NODE_TYPE,
+        null
+      );
+      if (xp && xp.singleNodeValue) return xp.singleNodeValue;
+    } catch (e) {}
+
+    // 2. Busca via seletor CSS específico da estrutura PJe
+    const cssA = td2.querySelector('form:nth-of-type(2) table tr:nth-of-type(1) td:nth-of-type(2) a') ||
+                 td2.querySelector('form:nth-of-type(2) table td a') ||
+                 td2.querySelector('form:nth-of-type(2) a') ||
+                 td2.querySelector('form table tr td a');
+    if (cssA) return cssA;
+
+    // 3. Qualquer <a> que contenha o nome do Desembargador / Magistrado na célula
+    const hd = parseHeader(td2);
+    const magNorm = normalizeText(hd.magistrado || hd.orgaoJulgador || '');
+    const allA = Array.from(td2.querySelectorAll('form table td a, form a, a'));
+    if (magNorm) {
+      const matchMag = allA.find((a) => {
+        const txt = normalizeText(a.innerText || a.textContent || '');
+        return txt && (magNorm.includes(txt) || txt.includes(magNorm));
+      });
+      if (matchMag) return matchMag;
+    }
+
+    // 4. Fallback: qualquer link <a> dentro de td2 que não seja item de menu suspenso
+    const fallback = allA.find((a) => {
+      const id = a.id || '';
+      const cls = a.className || '';
+      return !id.includes('anchor') && !cls.includes('rich-menu') && (a.innerText || a.textContent || '').trim().length > 3;
+    });
+    return fallback || allA[0] || null;
+  }
+
+  function clickAnchor(anchor) {
+    if (!anchor) return false;
+    anchor.scrollIntoView({ behavior: 'auto', block: 'nearest' });
+    realClick(anchor);
+    try {
+      if (typeof anchor.click === 'function') {
+        anchor.click();
+      }
+    } catch (e) {}
+    return true;
+  }
+
+  // Expande a linha da ementa clicando na âncora (nome do Desembargador) e aguarda o carregamento do painel
+  async function ensureRowExpanded(tr, maxWaitMs = 3500) {
+    if (!tr) return '';
+    let current = extractEmentaAndVoto(tr);
+    if (current && current.length > 20) return current;
+
+    const anchor = findExpandAnchor(tr);
+    if (!anchor) return current;
+
+    clickAnchor(anchor);
+
+    // Aguarda carregar via AJAX do RichFaces
+    await waitFor(() => {
+      const e = extractEmentaAndVoto(tr);
+      return Boolean(e && e.length > 20);
+    }, maxWaitMs, 200);
+
+    return extractEmentaAndVoto(tr);
+  }
+
+  // Verifica se o processo atende aos demais critérios de alguma regra ativa que EXIGE ementa
+  function couldMatchRuleRequiringEmenta(det) {
+    const rules = Array.isArray(config.votingRules) ? config.votingRules : [];
+    const activeEmentaRules = rules.filter((r) => r && r.enabled !== false && (r.ementa || '').trim().length > 0);
+    if (!activeEmentaRules.length) return false;
+
+    for (const rule of activeEmentaRules) {
+      // Testa os outros campos (órgão, tipo de voto, assunto) simulando ementa correspondente
+      const testDet = { ...det, ementa: rule.ementa };
+      if (matchSingleRule(testDet, rule)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // Resolve os detalhes da linha, expandindo a âncora para carregar ementa se houver regra aplicável
+  async function resolveRowDetailsWithEmenta(tr, det) {
+    if (!tr || !det) return det;
+    if (det.manualReason || det.isAlreadyVoted || det.isNotVoter || !det.header) {
+      return det;
+    }
+
+    // Se já possui ementa carregada no DOM
+    if (det.ementa && det.ementa.length > 20) {
+      return det;
+    }
+
+    // Se já foi cacheado nesta sessão
+    if (state.ementaCache && state.ementaCache.has(det.pid)) {
+      det.ementa = state.ementaCache.get(det.pid);
+      det.hasVoteItem = Boolean(findVoteOption(tr));
+      det.isAlreadyVoted = hasAction(tr, 'remover voto');
+      return det;
+    }
+
+    // Se já atende diretamente a alguma regra sem exigir ementa
+    const directHit = evaluateVotingRules(det);
+    if (directHit && (!directHit.ementa || !directHit.ementa.trim())) {
+      return det;
+    }
+
+    // Se atende potencialmente a uma regra que exige ementa
+    if (couldMatchRuleRequiringEmenta(det)) {
+      addLog(`Critério com Ementa ativo: abrindo âncora de ${det.processNum} para consultar voto/ementa...`, 'info', det.processNum);
+      const ementa = await ensureRowExpanded(tr);
+      // Re-obter linha atualizada caso o DOM tenha sido repintado pelo RichFaces
+      const trAtual = findRowByPid(det.pid) || tr;
+      det.ementa = ementa || extractEmentaAndVoto(trAtual) || '';
+      det.hasVoteItem = Boolean(findVoteOption(trAtual));
+      det.isAlreadyVoted = hasAction(trAtual, 'remover voto');
+
+      if (!state.ementaCache) state.ementaCache = new Map();
+      state.ementaCache.set(det.pid, det.ementa);
+
+      if (det.ementa) {
+        addLog(`✓ Ementa/Voto obtido para ${det.processNum} (${det.ementa.length} carac.).`, 'info', det.processNum);
+      } else {
+        addLog(`⚠ Voto/Ementa de ${det.processNum} não carregou após expandir âncora.`, 'warning', det.processNum);
+      }
+    }
+
+    return det;
+  }
+
   // Paginador RichFaces: vai para (página atual + 1). Existem dois paginadores (topo e rodapé).
   function currentPageNumber() {
     const act = document.querySelector('td.rich-datascr-act');
@@ -1197,6 +1341,7 @@
     state.shouldStop = false;
     state.currentBatchCount = 0;
     state.counters = { voted: 0, skippedCriteria: 0, skippedRelator: 0, alreadyVoted: 0 };
+    state.ementaCache = new Map();
     syncCounters();
     syncStatus('running');
 
@@ -1226,9 +1371,15 @@
           addLog(`Página ${pagina}: ${pids.length} processo(s).`, 'info');
 
           if (config.confirmarAntes) {
-            const plano = pids
-              .map((pid) => { const r = findRowByPid(pid); if (!r) return null; const d = parseRow(r); return classify(d).skip ? null : d; })
-              .filter(Boolean);
+            const plano = [];
+            for (const pid of pids) {
+              if (state.shouldStop) break;
+              const r = findRowByPid(pid);
+              if (!r) continue;
+              let d = parseRow(r);
+              d = await resolveRowDetailsWithEmenta(r, d);
+              if (!classify(d).skip) plano.push(d);
+            }
             if (plano.length) {
               addLog(`Página ${pagina}: ${plano.length} voto(s) aguardando a sua confirmação no painel.`, 'warning');
               playBeep('warning');
@@ -1256,7 +1407,8 @@
 
             const tr = findRowByPid(pid); // a tabela é re-renderizada: sempre buscar de novo
             if (!tr) { addLog(`Processo (id ${pid}) não está mais na tabela; ignorado.`, 'warning'); continue; }
-            const det = parseRow(tr);
+            let det = parseRow(tr);
+            det = await resolveRowDetailsWithEmenta(tr, det);
 
             const c = classify(det);
             if (c.skip) {
