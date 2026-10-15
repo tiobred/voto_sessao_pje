@@ -303,9 +303,14 @@
   function matchSingleRule(det, rule) {
     if (!rule || rule.enabled === false) return null;
 
-    // 1. Critério de Órgão Julgador / Relator (se preenchido)
+    // 1. Critério de Órgão Julgador / Relator (se preenchido e não for 'Qualquer')
     const ruleOrgao = (rule.orgao || '').trim();
-    if (ruleOrgao && normalizeText(ruleOrgao) !== 'qualquer') {
+    const isQualquerOrgao = !ruleOrgao ||
+                            normalizeText(ruleOrgao) === 'qualquer' ||
+                            normalizeText(ruleOrgao).startsWith('qualquer') ||
+                            normalizeText(ruleOrgao).includes('qualquer orgao');
+
+    if (!isQualquerOrgao) {
       const c = phraseNorm(ruleOrgao);
       const normHeader = phraseNorm(det.header);
       const normOrgao = phraseNorm(det.orgaoJulgador);
@@ -325,9 +330,14 @@
       }
     }
 
-    // 2. Critério de Tipo de Voto do Relator (se preenchido e diferente de QUALQUER)
+    // 2. Critério de Tipo de Voto do Relator (se preenchido e não for 'Qualquer')
     const ruleTipo = (rule.tipoVoto || '').trim();
-    if (ruleTipo && normalizeText(ruleTipo) !== 'qualquer') {
+    const isQualquerTipo = !ruleTipo ||
+                           normalizeText(ruleTipo) === 'qualquer' ||
+                           normalizeText(ruleTipo).startsWith('qualquer') ||
+                           normalizeText(ruleTipo).includes('qualquer tipo');
+
+    if (!isQualquerTipo) {
       const normTipoRow = normalizeText(det.tipoVotoRelator || '');
       const normTipoRule = normalizeText(ruleTipo);
       if (!normTipoRow) return null; // processo não tem voto do relator identificado na linha
