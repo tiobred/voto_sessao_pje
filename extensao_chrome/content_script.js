@@ -1498,46 +1498,66 @@
         </div>
         <div class="pje-tab-content" id="tab-criterios" style="display: none;">
           <div class="pje-criterios-header-bar">
-            <span class="pje-criterios-header-lbl">Critérios Ativos de Votação:</span>
-            <span style="font-size:10px; color:#94a3b8;">(Vota quando atender a qualquer regra)</span>
+            <div class="pje-criterios-main-title">🎯 Regras de Votação Automática</div>
+            <div class="pje-criterios-subtitle">O robô votará "Acompanha o relator" quando o processo atender a qualquer regra ativa abaixo.</div>
           </div>
+
+          <button type="button" class="pje-btn-open-add-rule" id="pje-btn-show-add-drawer">
+            ➕ Adicionar Novo Critério
+          </button>
+
+          <div class="pje-add-rule-card" id="pje-add-rule-drawer" style="display: none;">
+            <div class="pje-add-rule-header">
+              <span class="pje-add-rule-title">➕ Configurar Novo Critério de Voto</span>
+              <button type="button" class="pje-btn-drawer-close" id="pje-btn-close-drawer" title="Fechar formulário">✕</button>
+            </div>
+            <div class="pje-rule-form-group">
+              <label class="pje-rule-label">
+                <span>🏛️ Órgão Julgador ou Relator:</span>
+                <span class="pje-label-hint">(Deixe vazio para QUALQUER)</span>
+              </label>
+              <input type="text" class="pje-input-large" id="pje-rule-orgao" placeholder="Ex: 2ª Vice Presidência Órgão Especial..." />
+            </div>
+            <div class="pje-rule-form-group">
+              <label class="pje-rule-label">
+                <span>📜 Tipo de Voto do Relator:</span>
+              </label>
+              <select class="pje-input-large" id="pje-rule-tipovoto">
+                <option value="QUALQUER">⭐ Qualquer tipo de voto</option>
+                <option value="Procedente">✔ Procedente</option>
+                <option value="Improcedente">✖ Improcedente</option>
+                <option value="Procedente em parte">⚖️ Procedente em parte</option>
+                <option value="Conhecido e provido">✔ Conhecido e provido (Provido)</option>
+                <option value="Conhecido e não provido">✖ Conhecido e não provido (Não provido)</option>
+                <option value="Conhecido em parte e provido">⚖️ Conhecido em parte e provido</option>
+                <option value="Conhecido em parte e não provido">⚖️ Conhecido em parte e não provido</option>
+                <option value="Acolhido">✔ Acolhido</option>
+                <option value="Rejeitado">✖ Rejeitado</option>
+                <option value="Concedido">✔ Concedido</option>
+                <option value="Denegado">✖ Denegado</option>
+                <option value="Concessão em parte">⚖️ Concessão em parte</option>
+                <option value="Não conhecido">🚫 Não conhecido</option>
+                <option value="Prejudicado">⚠️ Prejudicado</option>
+              </select>
+            </div>
+            <div class="pje-rule-form-group">
+              <label class="pje-rule-label">
+                <span>🔍 Palavras-chave no Assunto ou Ementa:</span>
+                <span class="pje-label-hint">(Opcional)</span>
+              </label>
+              <input type="text" class="pje-input-large" id="pje-rule-assunto" placeholder="Ex: Processo Legislativo, IPTU, Servidor..." />
+            </div>
+            <div class="pje-rule-drawer-actions">
+              <button type="button" class="pje-btn-save-rule" id="pje-btn-add-rule">
+                ✔ Salvar Critério
+              </button>
+              <button type="button" class="pje-btn-cancel-rule" id="pje-btn-cancel-drawer">
+                Cancelar
+              </button>
+            </div>
+          </div>
+
           <div class="pje-rules-list" id="pje-rules-container"></div>
-          <div class="pje-add-rule-card">
-            <div class="pje-add-rule-title">➕ Novo Critério de Votação</div>
-            <div class="pje-rule-form-group">
-              <label class="pje-rule-label">🏛️ Órgão Julgador / Relator:</label>
-              <input type="text" class="pje-input" id="pje-rule-orgao" placeholder="Ex: 2ª Vice Presidência Órgão Especial ou Des. Fulano..." />
-            </div>
-            <div class="pje-rule-form-row">
-              <div class="pje-rule-form-group" style="flex:1;">
-                <label class="pje-rule-label">📜 Tipo de Voto do Relator:</label>
-                <select class="pje-input" id="pje-rule-tipovoto">
-                  <option value="QUALQUER">Qualquer tipo de voto</option>
-                  <option value="Procedente">Procedente</option>
-                  <option value="Improcedente">Improcedente</option>
-                  <option value="Procedente em parte">Procedente em parte</option>
-                  <option value="Conhecido e provido">Conhecido e provido</option>
-                  <option value="Conhecido e não provido">Conhecido e não provido</option>
-                  <option value="Conhecido em parte e provido">Conhecido em parte e provido</option>
-                  <option value="Conhecido em parte e não provido">Conhecido em parte e não provido</option>
-                  <option value="Acolhido">Acolhido</option>
-                  <option value="Rejeitado">Rejeitado</option>
-                  <option value="Concedido">Concedido</option>
-                  <option value="Denegado">Denegado</option>
-                  <option value="Concessão em parte">Concessão em parte</option>
-                  <option value="Não conhecido">Não conhecido</option>
-                  <option value="Prejudicado">Prejudicado</option>
-                </select>
-              </div>
-            </div>
-            <div class="pje-rule-form-group">
-              <label class="pje-rule-label">🔍 Palavras-chave no Assunto / Ementa (Opcional):</label>
-              <input type="text" class="pje-input" id="pje-rule-assunto" placeholder="Ex: Processo Legislativo, IPTU, Servidor..." />
-            </div>
-            <button class="pje-btn pje-btn-secondary" id="pje-btn-add-rule" style="width:100%; margin-top:4px; font-weight:600; padding:7px;">
-              + Adicionar Critério de Voto
-            </button>
-          </div>
         </div>
         <div class="pje-card-footer">
           <div style="display:flex; align-items:center; gap:6px;">
@@ -1689,6 +1709,24 @@
       closePanel();
     });
 
+    const drawer = $('pje-add-rule-drawer');
+    const btnShowDrawer = $('pje-btn-show-add-drawer');
+
+    function openDrawer() {
+      if (drawer) drawer.style.display = 'flex';
+      if (btnShowDrawer) btnShowDrawer.style.display = 'none';
+      setTimeout(() => $('pje-rule-orgao')?.focus(), 50);
+    }
+
+    function closeDrawer() {
+      if (drawer) drawer.style.display = 'none';
+      if (btnShowDrawer) btnShowDrawer.style.display = 'flex';
+    }
+
+    btnShowDrawer?.addEventListener('click', openDrawer);
+    $('pje-btn-close-drawer')?.addEventListener('click', closeDrawer);
+    $('pje-btn-cancel-drawer')?.addEventListener('click', closeDrawer);
+
     $('pje-btn-add-rule')?.addEventListener('click', () => {
       const orgaoInput = $('pje-rule-orgao');
       const tipoVotoInput = $('pje-rule-tipovoto');
@@ -1719,6 +1757,8 @@
       if (orgaoInput) orgaoInput.value = '';
       if (assuntoInput) assuntoInput.value = '';
       if (tipoVotoInput) tipoVotoInput.value = 'QUALQUER';
+
+      closeDrawer();
 
       const desc = orgao ? orgao : (tipoVoto !== 'QUALQUER' ? `Voto: ${tipoVoto}` : `Assunto: ${assunto}`);
       addLog(`✓ Critério de votação adicionado: ${desc}`, 'success');
@@ -2196,7 +2236,12 @@
 
     const rules = Array.isArray(config.votingRules) ? config.votingRules : [];
     if (rules.length === 0) {
-      container.innerHTML = '<div style="color:#94a3b8; font-size:11px; text-align:center; padding:16px;">Nenhum critério cadastrado. Adicione um novo abaixo.</div>';
+      container.innerHTML = `
+        <div class="pje-rules-empty-card">
+          <div class="pje-rules-empty-icon">📋</div>
+          <div style="font-weight:700; font-size:14px; color:#f8fafc; margin-bottom:4px;">Nenhum critério configurado</div>
+          <div>Clique no botão acima <b>"➕ Adicionar Novo Critério"</b> para definir quando o robô deve votar.</div>
+        </div>`;
       return;
     }
 
@@ -2204,52 +2249,25 @@
       const card = document.createElement('div');
       card.className = `pje-rule-item-card ${rule.enabled !== false ? 'active' : 'disabled'}`;
 
+      // Linha 1: Órgão Julgador + Ações (Ativar/Pausar e Excluir)
       const topRow = document.createElement('div');
       topRow.className = 'pje-rule-item-top';
 
-      const tagsWrap = document.createElement('div');
-      tagsWrap.className = 'pje-rule-tags-wrap';
+      const orgaoDiv = document.createElement('div');
+      orgaoDiv.className = 'pje-rule-item-orgao';
+      const orgaoText = (rule.orgao && rule.orgao.toUpperCase() !== 'QUALQUER') ? rule.orgao : 'Qualquer Órgão Julgador';
+      orgaoDiv.innerHTML = `<span style="font-size:16px;">🏛️</span> <span>${escapeXml(orgaoText)}</span>`;
+      topRow.appendChild(orgaoDiv);
 
-      // Tag de Órgão
-      const tagOrgao = document.createElement('span');
-      tagOrgao.className = 'pje-rule-tag orgao';
-      tagOrgao.title = rule.orgao || 'Qualquer Órgão Julgador';
-      tagOrgao.textContent = `🏛️ ${rule.orgao || 'Qualquer Órgão'}`;
-      tagsWrap.appendChild(tagOrgao);
-
-      // Tag de Tipo de Voto
-      if (rule.tipoVoto && rule.tipoVoto !== 'QUALQUER') {
-        const tagVoto = document.createElement('span');
-        tagVoto.className = 'pje-rule-tag tipovoto';
-        tagVoto.textContent = `📜 ${rule.tipoVoto}`;
-        tagsWrap.appendChild(tagVoto);
-      } else {
-        const tagVotoAny = document.createElement('span');
-        tagVotoAny.className = 'pje-rule-tag tipovoto-any';
-        tagVotoAny.textContent = '📜 Qualquer voto';
-        tagsWrap.appendChild(tagVotoAny);
-      }
-
-      // Tag de Assunto (se preenchido)
-      if (rule.assunto) {
-        const tagAssunto = document.createElement('span');
-        tagAssunto.className = 'pje-rule-tag assunto';
-        tagAssunto.title = `Assunto/Ementa: ${rule.assunto}`;
-        tagAssunto.textContent = `🔍 ${rule.assunto}`;
-        tagsWrap.appendChild(tagAssunto);
-      }
-
-      topRow.appendChild(tagsWrap);
-
-      // Ações: Toggle Ativo/Inativo e Botão Excluir
+      // Ações no Topo (Toggle ATIVO/PAUSADO e Excluir)
       const actions = document.createElement('div');
       actions.className = 'pje-rule-actions';
 
       const toggleBtn = document.createElement('button');
       toggleBtn.type = 'button';
       toggleBtn.className = `pje-rule-toggle-btn ${rule.enabled !== false ? 'on' : 'off'}`;
-      toggleBtn.title = rule.enabled !== false ? 'Critério ativo (clique para desativar)' : 'Critério inativo (clique para ativar)';
-      toggleBtn.textContent = rule.enabled !== false ? 'ATIVO' : 'PAUSADO';
+      toggleBtn.title = rule.enabled !== false ? 'Critério ativo (clique para pausar)' : 'Critério pausado (clique para ativar)';
+      toggleBtn.innerHTML = rule.enabled !== false ? '<span>🟢</span> <span>ATIVO</span>' : '<span>⏸</span> <span>PAUSADO</span>';
       toggleBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         rule.enabled = rule.enabled === false ? true : false;
@@ -2263,7 +2281,7 @@
       delBtn.className = 'pje-btn-remove';
       delBtn.title = 'Excluir este critério';
       delBtn.innerHTML = `
-        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none; display:block;">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none; display:block;">
           <polyline points="3 6 5 6 21 6"></polyline>
           <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
           <line x1="10" y1="11" x2="10" y2="17"></line>
@@ -2283,8 +2301,32 @@
       actions.appendChild(toggleBtn);
       actions.appendChild(delBtn);
       topRow.appendChild(actions);
-
       card.appendChild(topRow);
+
+      // Linha 2: Badges informativos (Tipo de Voto e Assunto)
+      const tagsWrap = document.createElement('div');
+      tagsWrap.className = 'pje-rule-tags-wrap';
+
+      // Badge Voto
+      const tagVoto = document.createElement('span');
+      if (rule.tipoVoto && rule.tipoVoto !== 'QUALQUER') {
+        tagVoto.className = 'pje-rule-tag tipovoto';
+        tagVoto.innerHTML = `📜 <b>Voto:</b> ${escapeXml(rule.tipoVoto)}`;
+      } else {
+        tagVoto.className = 'pje-rule-tag tipovoto-any';
+        tagVoto.innerHTML = `📜 <b>Voto:</b> Qualquer tipo`;
+      }
+      tagsWrap.appendChild(tagVoto);
+
+      // Badge Assunto (se preenchido)
+      if (rule.assunto) {
+        const tagAssunto = document.createElement('span');
+        tagAssunto.className = 'pje-rule-tag assunto';
+        tagAssunto.innerHTML = `🔍 <b>Assunto:</b> ${escapeXml(rule.assunto)}`;
+        tagsWrap.appendChild(tagAssunto);
+      }
+
+      card.appendChild(tagsWrap);
       container.appendChild(card);
     });
   }
