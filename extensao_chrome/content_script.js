@@ -2,12 +2,11 @@
  * PJe Voto Automático - Plenário Virtual TJBA
  * Extensão Chrome Manifest V3 para Acompanhamento de Relator
  * Perfil: Des. Raimundo Nonato
- * Versão: 1.6.2
+ * Versão: 1.2.0 (Motor de Critérios Avançados)
  *
- * 1.6.2: o critério principal passa a ser o cabeçalho da COLUNA DA ESQUERDA (órgão julgador),
- *        ex.: "2ª Vice Presidência Órgão Especial - MARIO AUGUSTO ALBIANI ALVES JUNIOR".
- *        Não exige mais o prefixo "Des./Desa."; o nome do placar (coluna da direita) não bloqueia o voto
- *        (opcional via exigirPlacarNaLista).
+ * 1.2.0: Motor de critérios compostos (Órgão Julgador + Tipo de Voto do Relator + Assunto/Palavra-chave).
+ *        Permite criar regras flexíveis onde cada critério pode ser exato ou 'QUALQUER'.
+ *        Preserva bloqueios de segurança (divergência, vista, destaque, voto não liberado).
  *
  * 1.5.0: o voto só ocorre se o RELATOR (nome depois de "Des./Desa.") E o ÓRGÃO JULGADOR (nome do placar,
  *        em maiúsculas) estiverem na lista de confiança; confirmação visual antes de cada página de votos.
@@ -33,7 +32,28 @@
   if (window.__PJE_VOTO_INJECTED__) return;
   window.__PJE_VOTO_INJECTED__ = true;
 
-  const VERSION = '1.6.7';
+  const VERSION = '1.2.0';
+
+  const TIPOS_VOTO_PADRAO = [
+    'QUALQUER',
+    'Procedente',
+    'Improcedente',
+    'Procedente em parte',
+    'Conhecido e provido',
+    'Conhecido e não provido',
+    'Conhecido em parte e provido',
+    'Conhecido em parte e não provido',
+    'Acolhido',
+    'Rejeitado',
+    'Acolhido em parte',
+    'Concedido',
+    'Denegado',
+    'Concessão em parte',
+    'Não conhecido',
+    'Prejudicado',
+    'Extinto com resolução do mérito',
+    'Extinto sem resolução do mérito'
+  ];
 
   function isPjePage() {
     const host = location.hostname.toLowerCase();
@@ -104,6 +124,22 @@
       'Jose Fison',
       'Des. Paulo Alberto Nunes Chenaud',
       'Paulo Alberto Nunes Chenaud'
+    ],
+    votingRules: [
+      {
+        id: 'default-rule-1',
+        enabled: true,
+        orgao: 'Des. Joséfison Silva Oliveira',
+        tipoVoto: 'QUALQUER',
+        assunto: ''
+      },
+      {
+        id: 'default-rule-2',
+        enabled: true,
+        orgao: 'Des. Paulo Alberto Nunes Chenaud',
+        tipoVoto: 'QUALQUER',
+        assunto: ''
+      }
     ],
     speedProfile: 'natural',
     customMinDelay: 1800,
@@ -260,6 +296,91 @@
       if (matchMag) return matchMag;
     }
 
+    return null;
+  }
+
+  // Verifica se o processo satisfaz uma regra de votação composta específica
+  function matchSingleRule(det, rule) {
+    if (!rule || rule.enabled === false) return null;
+
+    // 1. Critério de Órgão Julgador / Relator (se preenchido)
+    const ruleOrgao = (rule.orgao || '').trim();
+    if (ruleOrgao && normalizeText(ruleOrgao) !== 'qualquer') {
+      const c = phraseNorm(ruleOrgao);
+      const normHeader = phraseNorm(det.header);
+      const normOrgao = phraseNorm(det.orgaoJulgador);
+      const normMagistrado = phraseNorm(det.magistrado);
+
+      const matchExact = (normHeader && normHeader === c) ||
+                         (normOrgao && normOrgao === c) ||
+                         (normMagistrado && normMagistrado === c);
+
+      if (!matchExact) {
+        // Checagem estrita de nome do magistrado
+        const nt = normMagistrado.split(' ').filter((x) => x.length > 2);
+        const ct = c.split(' ').filter((x) => x.length > 2);
+        const matchMag = ct.length >= 2 && nt.length >= 2 && ct.length === nt.length &&
+                         ct.every((x) => nt.includes(x)) && nt.every((x) => ct.includes(x));
+        if (!matchMag) return null;
+      }
+    }
+
+    // 2. Critério de Tipo de Voto do Relator (se preenchido e diferente de QUALQUER)
+    const ruleTipo = (rule.tipoVoto || '').trim();
+    if (ruleTipo && normalizeText(ruleTipo) !== 'qualquer') {
+      const normTipoRow = normalizeText(det.tipoVotoRelator || '');
+      const normTipoRule = normalizeText(ruleTipo);
+      if (!normTipoRow) return null; // processo não tem voto do relator identificado na linha
+
+      if (normTipoRow !== normTipoRule) {
+        // Polaridade de negação (evita casar Procedente com Improcedente, Provido com Não Provido/Desprovido)
+        const isNegRow = normTipoRow.includes('NAO') || normTipoRow.includes('IMPROCEDENTE') || normTipoRow.includes('DESPROVIDO');
+        const isNegRule = normTipoRule.includes('NAO') || normTipoRule.includes('IMPROCEDENTE') || normTipoRule.includes('DESPROVIDO');
+        if (isNegRow !== isNegRule) return null;
+
+        // Limite de palavra para evitar falso positivo de substring
+        const escaped = normTipoRule.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const regex = new RegExp(`(^|\\s)${escaped}(\\s|$)`, 'i');
+        const escapedRow = normTipoRow.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const regexRow = new RegExp(`(^|\\s)${escapedRow}(\\s|$)`, 'i');
+
+        if (!regex.test(normTipoRow) && !regexRow.test(normTipoRule)) {
+          return null;
+        }
+      }
+    }
+
+    // 3. Critério de Palavras-chave no Assunto / Ementa (se preenchido)
+    const ruleAssunto = (rule.assunto || '').trim();
+    if (ruleAssunto) {
+      const normAssuntoRow = normalizeText((det.assunto || '') + ' ' + (det.fullText || ''));
+      const normKeywords = normalizeText(ruleAssunto).split(/[,;]+/).map((k) => k.trim()).filter(Boolean);
+      const hasAnyKw = normKeywords.some((kw) => containsWord(normAssuntoRow, kw) || normAssuntoRow.includes(kw));
+      if (!hasAnyKw) return null;
+    }
+
+    return rule;
+  }
+
+  // Avalia o processo contra todas as regras ativas configuradas
+  function evaluateVotingRules(det) {
+    const rules = Array.isArray(config.votingRules) ? config.votingRules : [];
+    const activeRules = rules.filter((r) => r && r.enabled !== false);
+
+    // Se houver regras cadastradas, usa o motor de regras
+    if (activeRules.length > 0) {
+      for (const rule of activeRules) {
+        const hit = matchSingleRule(det, rule);
+        if (hit) return hit;
+      }
+      return null;
+    }
+
+    // Fallback de retrocompatibilidade: se nenhuma regra estiver cadastrada, usa trustedRelatores
+    const fallbackHit = findTrustedMatch(det);
+    if (fallbackHit) {
+      return { id: 'legacy', orgao: fallbackHit, tipoVoto: 'QUALQUER', assunto: '' };
+    }
     return null;
   }
 
@@ -584,6 +705,26 @@
 
     const orgaoEl = tr.querySelector('[id$=":tbplacar_:orgaoPlacar"]');
 
+    // Extração do tipo de voto do relator (ex: "ADI 8055390-27.2025.8.05.0000 - Procedente")
+    // e extração de assunto / partes abaixo do CNJ
+    let tipoVotoRelator = '';
+    let assunto = '';
+    const lines = (td2.innerText || '').split(/\n+/).map((l) => l.trim()).filter(Boolean);
+    const lineCnj = lines.find((l) => CNJ_REGEX.test(l)) || '';
+    if (lineCnj) {
+      // Pega o texto logo após o CNJ ou hífen (ex: "8055390-27.2025.8.05.0000 - Procedente" -> "Procedente")
+      const mTipo = lineCnj.match(/(?:\d{7}[-.\s]?\d{2}[-.\s]?\d{4}[-.\s]?8[-.\s]?\d{2}[-.\s]?\d{4})\s*[-–—:]\s*(.+)$/i);
+      if (mTipo && mTipo[1]) {
+        tipoVotoRelator = mTipo[1].replace(/[-–—\s]+$/, '').trim();
+      }
+    }
+
+    // Assunto / partes: linhas seguintes ao CNJ na célula
+    const idxCnjLine = lines.findIndex((l) => CNJ_REGEX.test(l));
+    if (idxCnjLine >= 0 && idxCnjLine + 1 < lines.length) {
+      assunto = lines.slice(idxCnjLine + 1).join(' ').trim();
+    }
+
     return {
       element: tr,
       pid: pidOf(tr),
@@ -594,6 +735,8 @@
       fullText: hd.fullText,             // texto completo da célula
       relatorName: hd.magistrado || parseRelator(visible) || hd.orgaoJulgador,
       orgaoName: hd.orgaoJulgador,
+      tipoVotoRelator,                  // Tipo de voto do relator (ex: "Procedente", "Conhecido e não provido")
+      assunto,                          // Linhas de assunto / ementa / partes
       placarName: orgaoEl ? ownText(orgaoEl) : '',
       isAlreadyVoted: hasMenu(tr, 'Remover voto'),
       isNotVoter: norm.includes('nao votante'),
@@ -753,10 +896,25 @@
         const data = await chrome.storage.local.get(null);
         ['trustedRelatores', 'speedProfile', 'customMinDelay', 'customMaxDelay', 'customMinBatchPause', 'customMaxBatchPause', 'delayVoteMs', 'pauseBatchMs', 'batchSize', 'maxVotos', 'maxPaginas', 'aplicarFiltroNao', 'exigirPlacarNaLista', 'confirmarAntes', 'soundAlerts']
           .forEach((k) => { if (data[k] !== undefined) config[k] = data[k]; });
+
+        if (Array.isArray(data.votingRules)) {
+          config.votingRules = data.votingRules;
+        } else if (Array.isArray(config.trustedRelatores) && config.trustedRelatores.length > 0) {
+          // Migração suave inicial: converte trustedRelatores em votingRules se ainda não houver regras salvas
+          config.votingRules = config.trustedRelatores.map((r, i) => ({
+            id: `rule-migrated-${i + 1}`,
+            enabled: true,
+            orgao: r,
+            tipoVoto: 'QUALQUER',
+            assunto: ''
+          }));
+        }
+
         if (Array.isArray(data.pje_voted_records)) {
           state.votedRecords = data.pje_voted_records;
         }
         updateSpeedSelectorUi();
+        renderRulesList();
       } catch (e) { /* ignora */ }
     }
   }
@@ -833,18 +991,20 @@
     return !state.shouldStop;
   }
 
-  // Decide o que fazer com a linha. Regra: o voto é dado quando o cabeçalho da COLUNA DA ESQUERDA
-  // (órgão julgador - magistrado) casa com a lista de confiança. O placar (direita) só bloqueia se
-  // exigirPlacarNaLista = true.
+  // Decide o que fazer com a linha. Regra: o voto é dado quando os critérios do processo
+  // (órgão julgador, tipo de voto do relator e assunto) satisfazem uma das regras ativas de config.votingRules.
   function classify(det) {
     if (det.isNotVoter) return { skip: true, kind: 'rel', badge: '⏭ Não Votante', msg: 'não votante nesta turma' };
     if (det.isAlreadyVoted) return { skip: true, kind: 'already' };
     if (det.manualReason) return { skip: true, kind: 'crit', badge: `⚠ ${det.manualReason}`, msg: `pulado (${det.manualReason})` };
     if (!det.header) return { skip: true, kind: 'crit', badge: '⚠ Órgão julgador não identificado', msg: 'cabeçalho (órgão julgador) não identificado; pulado' };
-    const hit = findTrustedMatch(det);
+
+    const hit = evaluateVotingRules(det);
     if (!hit) {
-      return { skip: true, kind: 'rel', badge: '⏭ Fora da lista', msg: `órgão julgador "${det.header}" fora da lista de confiança` };
+      const infoVoto = det.tipoVotoRelator ? ` | Voto: ${det.tipoVotoRelator}` : '';
+      return { skip: true, kind: 'rel', badge: '⏭ Fora dos critérios', msg: `órgão "${det.header}"${infoVoto} não atende aos critérios configurados` };
     }
+
     if (config.exigirPlacarNaLista && !matchTrustedRelator(det.placarName)) {
       return { skip: true, kind: 'rel', placar: true, badge: '⏭ Placar fora da lista', msg: `placar "${det.placarName || '-'}" fora da lista (órgão julgador: ${det.header})` };
     }
@@ -963,7 +1123,9 @@
             // Elegível
             if (config.autoScroll) tr.scrollIntoView({ behavior: 'smooth', block: 'center' });
             markRow(tr, 'processing');
-            addLog(`Votando: ${det.processNum} (Órgão julgador: ${det.header} | lista: ${c.hit})...`, 'info', det.processNum, det.relatorName);
+            const ruleDesc = c.hit.orgao || c.hit.tipoVoto || 'Critério';
+            const votoInfo = det.tipoVotoRelator ? ` [${det.tipoVotoRelator}]` : '';
+            addLog(`Votando: ${det.processNum} (${det.header}${votoInfo} | Regra: ${ruleDesc})...`, 'info', det.processNum, det.relatorName);
 
             // Micro-hesitação humana natural antes do clique no menu
             await sleep(getHesitationMs());
@@ -1161,6 +1323,10 @@
           renderRelatoresList();
           updateRelatoresExportDropdown();
         }
+        if (changes.votingRules) {
+          config.votingRules = changes.votingRules.newValue;
+          renderRulesList();
+        }
         if (changes.speedProfile !== undefined) {
           config.speedProfile = changes.speedProfile.newValue;
           updateSpeedSelectorUi();
@@ -1301,7 +1467,7 @@
         <div class="pje-tabs-header">
           <button class="pje-tab-btn active" data-tab="logs">📋 Histórico</button>
           <button class="pje-tab-btn" data-tab="votos">✓ Votados <span class="pje-tab-badge" id="cnt-tab-votos">0</span></button>
-          <button class="pje-tab-btn" data-tab="relatores">⚖️ Relatores</button>
+          <button class="pje-tab-btn" data-tab="criterios">🎯 Critérios <span class="pje-tab-badge" id="cnt-tab-rules">0</span></button>
         </div>
         <div class="pje-tab-content" id="tab-logs">
           <div class="pje-log-list" id="pje-logs-container">
@@ -1330,11 +1496,47 @@
             </button>
           </div>
         </div>
-        <div class="pje-tab-content" id="tab-relatores" style="display: none;">
-          <div class="pje-relatores-list" id="pje-relatores-container"></div>
-          <div class="pje-add-relator-row">
-            <input type="text" class="pje-input" id="pje-new-relator" placeholder="Nome do Desembargador..." />
-            <button class="pje-btn pje-btn-secondary" id="pje-btn-add-relator">+ Adicionar</button>
+        <div class="pje-tab-content" id="tab-criterios" style="display: none;">
+          <div class="pje-criterios-header-bar">
+            <span class="pje-criterios-header-lbl">Critérios Ativos de Votação:</span>
+            <span style="font-size:10px; color:#94a3b8;">(Vota quando atender a qualquer regra)</span>
+          </div>
+          <div class="pje-rules-list" id="pje-rules-container"></div>
+          <div class="pje-add-rule-card">
+            <div class="pje-add-rule-title">➕ Novo Critério de Votação</div>
+            <div class="pje-rule-form-group">
+              <label class="pje-rule-label">🏛️ Órgão Julgador / Relator:</label>
+              <input type="text" class="pje-input" id="pje-rule-orgao" placeholder="Ex: 2ª Vice Presidência Órgão Especial ou Des. Fulano..." />
+            </div>
+            <div class="pje-rule-form-row">
+              <div class="pje-rule-form-group" style="flex:1;">
+                <label class="pje-rule-label">📜 Tipo de Voto do Relator:</label>
+                <select class="pje-input" id="pje-rule-tipovoto">
+                  <option value="QUALQUER">Qualquer tipo de voto</option>
+                  <option value="Procedente">Procedente</option>
+                  <option value="Improcedente">Improcedente</option>
+                  <option value="Procedente em parte">Procedente em parte</option>
+                  <option value="Conhecido e provido">Conhecido e provido</option>
+                  <option value="Conhecido e não provido">Conhecido e não provido</option>
+                  <option value="Conhecido em parte e provido">Conhecido em parte e provido</option>
+                  <option value="Conhecido em parte e não provido">Conhecido em parte e não provido</option>
+                  <option value="Acolhido">Acolhido</option>
+                  <option value="Rejeitado">Rejeitado</option>
+                  <option value="Concedido">Concedido</option>
+                  <option value="Denegado">Denegado</option>
+                  <option value="Concessão em parte">Concessão em parte</option>
+                  <option value="Não conhecido">Não conhecido</option>
+                  <option value="Prejudicado">Prejudicado</option>
+                </select>
+              </div>
+            </div>
+            <div class="pje-rule-form-group">
+              <label class="pje-rule-label">🔍 Palavras-chave no Assunto / Ementa (Opcional):</label>
+              <input type="text" class="pje-input" id="pje-rule-assunto" placeholder="Ex: Processo Legislativo, IPTU, Servidor..." />
+            </div>
+            <button class="pje-btn pje-btn-secondary" id="pje-btn-add-rule" style="width:100%; margin-top:4px; font-weight:600; padding:7px;">
+              + Adicionar Critério de Voto
+            </button>
           </div>
         </div>
         <div class="pje-card-footer">
@@ -1361,7 +1563,7 @@
     document.body.appendChild(root);
     setupWidgetEvents();
     setupDraggableCard();
-    renderRelatoresList();
+    renderRulesList();
     updateSoundButtonUi();
     updateSpeedSelectorUi();
 
@@ -1487,17 +1689,39 @@
       closePanel();
     });
 
-    $('pje-btn-add-relator').addEventListener('click', () => {
-      const input = $('pje-new-relator');
-      const val = input.value.trim();
-      if (val && !config.trustedRelatores.includes(val)) {
-        config.trustedRelatores.push(val);
-        input.value = '';
-        renderRelatoresList();
-        saveConfig();
-        updateRelatoresExportDropdown();
-        addLog(`✓ Relator adicionado à lista: ${val}`, 'success');
+    $('pje-btn-add-rule')?.addEventListener('click', () => {
+      const orgaoInput = $('pje-rule-orgao');
+      const tipoVotoInput = $('pje-rule-tipovoto');
+      const assuntoInput = $('pje-rule-assunto');
+
+      const orgao = (orgaoInput?.value || '').trim();
+      const tipoVoto = tipoVotoInput?.value || 'QUALQUER';
+      const assunto = (assuntoInput?.value || '').trim();
+
+      if (!orgao && tipoVoto === 'QUALQUER' && !assunto) {
+        alert('Por favor, informe ao menos um critério (Órgão julgador, Tipo de voto ou Palavras-chave no assunto).');
+        return;
       }
+
+      if (!Array.isArray(config.votingRules)) config.votingRules = [];
+      const newRule = {
+        id: 'rule-' + Date.now(),
+        enabled: true,
+        orgao: orgao || 'QUALQUER',
+        tipoVoto,
+        assunto
+      };
+
+      config.votingRules.push(newRule);
+      saveConfig();
+      renderRulesList();
+
+      if (orgaoInput) orgaoInput.value = '';
+      if (assuntoInput) assuntoInput.value = '';
+      if (tipoVotoInput) tipoVotoInput.value = 'QUALQUER';
+
+      const desc = orgao ? orgao : (tipoVoto !== 'QUALQUER' ? `Voto: ${tipoVoto}` : `Assunto: ${assunto}`);
+      addLog(`✓ Critério de votação adicionado: ${desc}`, 'success');
     });
 
     const tabs = document.querySelectorAll('.pje-tab-btn');
@@ -1508,7 +1732,7 @@
         const target = tab.getAttribute('data-tab');
         $('tab-logs').style.display = target === 'logs' ? 'flex' : 'none';
         $('tab-votos').style.display = target === 'votos' ? 'flex' : 'none';
-        $('tab-relatores').style.display = target === 'relatores' ? 'flex' : 'none';
+        $('tab-criterios').style.display = target === 'criterios' ? 'flex' : 'none';
       });
     });
   }
@@ -1961,33 +2185,84 @@
     });
   }
 
-  function renderRelatoresList() {
-    const container = document.getElementById('pje-relatores-container');
+  function renderRulesList() {
+    const container = document.getElementById('pje-rules-container');
+    const badgeTab = document.getElementById('cnt-tab-rules');
+    if (badgeTab) {
+      badgeTab.textContent = (config.votingRules || []).filter((r) => r.enabled !== false).length;
+    }
     if (!container) return;
     container.textContent = '';
 
-    if (config.trustedRelatores.length === 0) {
-      container.innerHTML = '<div style="color:#94a3b8; font-size:11px; text-align:center; padding:16px;">Nenhum relator cadastrado. Adicione abaixo.</div>';
+    const rules = Array.isArray(config.votingRules) ? config.votingRules : [];
+    if (rules.length === 0) {
+      container.innerHTML = '<div style="color:#94a3b8; font-size:11px; text-align:center; padding:16px;">Nenhum critério cadastrado. Adicione um novo abaixo.</div>';
       return;
     }
 
-    config.trustedRelatores.forEach((name, idx) => {
-      const item = document.createElement('div');
-      item.className = 'pje-relator-item';
-      
-      const label = document.createElement('span');
-      label.className = 'pje-relator-name';
-      label.textContent = name;
-      label.title = name;
+    rules.forEach((rule, idx) => {
+      const card = document.createElement('div');
+      card.className = `pje-rule-item-card ${rule.enabled !== false ? 'active' : 'disabled'}`;
 
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'pje-btn-remove pje-relator-remove-btn';
-      btn.title = `Excluir "${name}" da lista de confiança`;
-      btn.setAttribute('aria-label', `Excluir ${name}`);
+      const topRow = document.createElement('div');
+      topRow.className = 'pje-rule-item-top';
 
-      // Ícone SVG de lixeira profissional com traços nítidos
-      btn.innerHTML = `
+      const tagsWrap = document.createElement('div');
+      tagsWrap.className = 'pje-rule-tags-wrap';
+
+      // Tag de Órgão
+      const tagOrgao = document.createElement('span');
+      tagOrgao.className = 'pje-rule-tag orgao';
+      tagOrgao.title = rule.orgao || 'Qualquer Órgão Julgador';
+      tagOrgao.textContent = `🏛️ ${rule.orgao || 'Qualquer Órgão'}`;
+      tagsWrap.appendChild(tagOrgao);
+
+      // Tag de Tipo de Voto
+      if (rule.tipoVoto && rule.tipoVoto !== 'QUALQUER') {
+        const tagVoto = document.createElement('span');
+        tagVoto.className = 'pje-rule-tag tipovoto';
+        tagVoto.textContent = `📜 ${rule.tipoVoto}`;
+        tagsWrap.appendChild(tagVoto);
+      } else {
+        const tagVotoAny = document.createElement('span');
+        tagVotoAny.className = 'pje-rule-tag tipovoto-any';
+        tagVotoAny.textContent = '📜 Qualquer voto';
+        tagsWrap.appendChild(tagVotoAny);
+      }
+
+      // Tag de Assunto (se preenchido)
+      if (rule.assunto) {
+        const tagAssunto = document.createElement('span');
+        tagAssunto.className = 'pje-rule-tag assunto';
+        tagAssunto.title = `Assunto/Ementa: ${rule.assunto}`;
+        tagAssunto.textContent = `🔍 ${rule.assunto}`;
+        tagsWrap.appendChild(tagAssunto);
+      }
+
+      topRow.appendChild(tagsWrap);
+
+      // Ações: Toggle Ativo/Inativo e Botão Excluir
+      const actions = document.createElement('div');
+      actions.className = 'pje-rule-actions';
+
+      const toggleBtn = document.createElement('button');
+      toggleBtn.type = 'button';
+      toggleBtn.className = `pje-rule-toggle-btn ${rule.enabled !== false ? 'on' : 'off'}`;
+      toggleBtn.title = rule.enabled !== false ? 'Critério ativo (clique para desativar)' : 'Critério inativo (clique para ativar)';
+      toggleBtn.textContent = rule.enabled !== false ? 'ATIVO' : 'PAUSADO';
+      toggleBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        rule.enabled = rule.enabled === false ? true : false;
+        saveConfig();
+        renderRulesList();
+        addLog(`Critério ${rule.enabled ? 'ATIVADO' : 'PAUSADO'}: ${rule.orgao || 'Qualquer'}`, 'info');
+      });
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'pje-btn-remove';
+      delBtn.title = 'Excluir este critério';
+      delBtn.innerHTML = `
         <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none; display:block;">
           <polyline points="3 6 5 6 21 6"></polyline>
           <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
@@ -1995,68 +2270,35 @@
           <line x1="14" y1="11" x2="14" y2="17"></line>
         </svg>
       `;
-
-      // Estilos inline com !important para garantir imunidade contra sobrescrita de CSS do PJe/RichFaces
-      btn.style.setProperty('background', 'rgba(239, 68, 68, 0.14)', 'important');
-      btn.style.setProperty('background-color', 'rgba(239, 68, 68, 0.14)', 'important');
-      btn.style.setProperty('background-image', 'none', 'important');
-      btn.style.setProperty('border', '1px solid rgba(239, 68, 68, 0.35)', 'important');
-      btn.style.setProperty('color', '#f87171', 'important');
-      btn.style.setProperty('width', '28px', 'important');
-      btn.style.setProperty('height', '28px', 'important');
-      btn.style.setProperty('min-width', '28px', 'important');
-      btn.style.setProperty('min-height', '28px', 'important');
-      btn.style.setProperty('max-width', '28px', 'important');
-      btn.style.setProperty('max-height', '28px', 'important');
-      btn.style.setProperty('padding', '0', 'important');
-      btn.style.setProperty('margin', '0', 'important');
-      btn.style.setProperty('border-radius', '6px', 'important');
-      btn.style.setProperty('display', 'inline-flex', 'important');
-      btn.style.setProperty('align-items', 'center', 'important');
-      btn.style.setProperty('justify-content', 'center', 'important');
-      btn.style.setProperty('cursor', 'pointer', 'important');
-      btn.style.setProperty('box-shadow', 'none', 'important');
-      btn.style.setProperty('outline', 'none', 'important');
-      btn.style.setProperty('flex-shrink', '0', 'important');
-
-      btn.addEventListener('mouseenter', () => {
-        btn.style.setProperty('background', '#ef4444', 'important');
-        btn.style.setProperty('background-color', '#ef4444', 'important');
-        btn.style.setProperty('border-color', '#dc2626', 'important');
-        btn.style.setProperty('color', '#ffffff', 'important');
-        btn.style.setProperty('box-shadow', '0 0 8px rgba(239, 68, 68, 0.5)', 'important');
-      });
-
-      btn.addEventListener('mouseleave', () => {
-        btn.style.setProperty('background', 'rgba(239, 68, 68, 0.14)', 'important');
-        btn.style.setProperty('background-color', 'rgba(239, 68, 68, 0.14)', 'important');
-        btn.style.setProperty('border', '1px solid rgba(239, 68, 68, 0.35)', 'important');
-        btn.style.setProperty('color', '#f87171', 'important');
-        btn.style.setProperty('box-shadow', 'none', 'important');
-      });
-
-      btn.addEventListener('click', (e) => {
-        e.preventDefault();
+      delBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        const confirmMsg = `Deseja realmente excluir o(a) relator(a) "${name}" da lista de confiança?\n\nProcessos deste relator não serão mais votados automaticamente.`;
-        if (confirm(confirmMsg)) {
-          const removed = config.trustedRelatores.splice(idx, 1);
-          renderRelatoresList();
+        if (confirm(`Deseja realmente excluir este critério de votação?\n\n${rule.orgao || 'Qualquer Órgão'} [${rule.tipoVoto || 'Qualquer'}]`)) {
+          config.votingRules.splice(idx, 1);
           saveConfig();
-          updateRelatoresExportDropdown();
-          addLog(`✓ Relator removido da lista: ${removed[0]}`, 'warning');
+          renderRulesList();
+          addLog('Critério de votação excluído.', 'warning');
         }
       });
 
-      item.appendChild(label);
-      item.appendChild(btn);
-      container.appendChild(item);
+      actions.appendChild(toggleBtn);
+      actions.appendChild(delBtn);
+      topRow.appendChild(actions);
+
+      card.appendChild(topRow);
+      container.appendChild(card);
     });
+  }
+
+  function renderRelatoresList() {
+    renderRulesList();
   }
 
   function saveConfig() {
     if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
-      chrome.storage.local.set({ trustedRelatores: config.trustedRelatores });
+      chrome.storage.local.set({
+        votingRules: config.votingRules,
+        trustedRelatores: config.trustedRelatores
+      });
     }
   }
 
@@ -2065,6 +2307,7 @@
     if (IS_TOP) {
       const render = () => {
         buildFloatingWidget();
+        renderRulesList();
         updateUiVotedTab();
         updateRelatoresExportDropdown();
       };

@@ -35,49 +35,56 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (data.customMaxBatchPause && customMaxBatchInput) customMaxBatchInput.value = (data.customMaxBatchPause / 1000).toFixed(1);
   if (data.soundAlerts !== undefined) soundAlertsCheckbox.checked = data.soundAlerts;
 
+  let votingRules = Array.isArray(data.votingRules) ? data.votingRules : [];
+  if (votingRules.length === 0 && trustedRelatores.length > 0) {
+    votingRules = trustedRelatores.map((r, i) => ({
+      id: `rule-${i + 1}`,
+      enabled: true,
+      orgao: r,
+      tipoVoto: 'QUALQUER',
+      assunto: ''
+    }));
+  }
+
   function renderRelatores() {
-    relatoresCountEl.textContent = trustedRelatores.length;
-    relatoresListEl.innerHTML = trustedRelatores.map((name, idx) => `
-      <div class="relator-item">
-        <span class="relator-name" title="${name}">👤 ${name}</span>
-        <button class="btn-remove" data-idx="${idx}" title="Excluir relator da lista" aria-label="Excluir ${name}">
-          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none; display:block;">
-            <polyline points="3 6 5 6 21 6"></polyline>
-            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-            <line x1="10" y1="11" x2="10" y2="17"></line>
-            <line x1="14" y1="11" x2="14" y2="17"></line>
-          </svg>
-        </button>
+    relatoresCountEl.textContent = votingRules.filter(r => r.enabled !== false).length;
+    if (votingRules.length === 0) {
+      relatoresListEl.innerHTML = '<div style="color:#94a3b8; font-size:11px; text-align:center; padding:10px;">Nenhum critério ativo. Abra o painel no PJe para adicionar.</div>';
+      return;
+    }
+
+    relatoresListEl.innerHTML = votingRules.map((rule, idx) => `
+      <div class="relator-item" style="flex-direction:column; align-items:flex-start; gap:4px; padding:6px 8px; opacity:${rule.enabled !== false ? '1' : '0.5'};">
+        <div style="display:flex; justify-content:space-between; width:100%; align-items:center;">
+          <span class="relator-name" style="font-weight:600; color:#38bdf8;" title="${rule.orgao}">🏛️ ${rule.orgao || 'Qualquer Órgão'}</span>
+          <button class="btn-remove" data-idx="${idx}" title="Excluir critério" aria-label="Excluir critério">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none; display:block;">
+              <polyline points="3 6 5 6 21 6"></polyline>
+              <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+              <line x1="10" y1="11" x2="10" y2="17"></line>
+              <line x1="14" y1="11" x2="14" y2="17"></line>
+            </svg>
+          </button>
+        </div>
+        <div style="display:flex; gap:4px; flex-wrap:wrap; font-size:10px;">
+          <span style="background:rgba(16,185,129,0.18); color:#34d399; padding:1px 5px; border-radius:3px;">📜 ${rule.tipoVoto && rule.tipoVoto !== 'QUALQUER' ? rule.tipoVoto : 'Qualquer voto'}</span>
+          ${rule.assunto ? `<span style="background:rgba(245,158,11,0.18); color:#fbbf24; padding:1px 5px; border-radius:3px;">🔍 ${rule.assunto}</span>` : ''}
+        </div>
       </div>
     `).join('');
 
     relatoresListEl.querySelectorAll('.btn-remove').forEach(btn => {
       btn.addEventListener('click', async (e) => {
         const idx = parseInt(e.currentTarget.getAttribute('data-idx'));
-        const name = trustedRelatores[idx];
-        if (confirm(`Deseja realmente excluir "${name}" da lista de relatores de confiança?`)) {
-          trustedRelatores.splice(idx, 1);
-          await chrome.storage.local.set({ trustedRelatores });
+        const rule = votingRules[idx];
+        if (confirm(`Deseja realmente excluir este critério?\n\n${rule.orgao || 'Qualquer Órgão'} [${rule.tipoVoto || 'Qualquer'}]`)) {
+          votingRules.splice(idx, 1);
+          await chrome.storage.local.set({ votingRules });
           renderRelatores();
         }
       });
     });
   }
-
-  // Add Relator
-  addRelatorBtn.addEventListener('click', async () => {
-    const val = newRelatorInput.value.trim();
-    if (val && !trustedRelatores.includes(val)) {
-      trustedRelatores.push(val);
-      newRelatorInput.value = '';
-      await chrome.storage.local.set({ trustedRelatores });
-      renderRelatores();
-    }
-  });
-
-  newRelatorInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') addRelatorBtn.click();
-  });
 
   // Save Speed Profile & Timing Changes
   speedProfileSelect?.addEventListener('change', async () => {
