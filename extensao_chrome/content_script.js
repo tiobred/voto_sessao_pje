@@ -644,8 +644,68 @@
 
   const findRowByPid = (pid) => rowsEl().find((tr) => pidOf(tr) === pid) || null;
 
-  const menuItems = (tr) => Array.from(tr.querySelectorAll('span.rich-menu-item-label'));
+  const menuItems = (tr) => {
+    if (!tr) return [];
+    const targets = [tr];
+    const nextTr = tr.nextElementSibling;
+    if (nextTr && !cnjOf(nextTr)) targets.push(nextTr);
+    const list = [];
+    targets.forEach((c) => {
+      list.push(...Array.from(c.querySelectorAll('span.rich-menu-item-label')));
+    });
+    return list;
+  };
+
   const hasMenu = (tr, label) => menuItems(tr).some((s) => normalizeText(s.textContent) === normalizeText(label));
+
+  // Localiza qualquer elemento acionável para votar "Acompanha o relator" ou "ACOMPANHAR ESTE VOTO"
+  // Funciona tanto na linha recolhida (menu ⋮) quanto na linha expandida (botão direto)
+  function findVoteOption(tr) {
+    if (!tr) return null;
+    const targets = [tr];
+    const nextTr = tr.nextElementSibling;
+    if (nextTr && !cnjOf(nextTr)) targets.push(nextTr);
+
+    // 1. Botão direto "ACOMPANHAR ESTE VOTO" ou similar
+    for (const container of targets) {
+      const candidates = Array.from(container.querySelectorAll('button, input[type="button"], input[type="submit"], a, [role="button"]'));
+      const direct = candidates.find((b) => {
+        const txt = normalizeText((b.innerText || b.value || b.textContent || '') + ' ' + (b.title || ''));
+        return txt.includes('acompanhar este voto') || txt.includes('acompanha o relator') || txt.includes('acompanhar relator');
+      });
+      if (direct) return direct;
+    }
+
+    // 2. Item de menu suspenso RichFaces (span.rich-menu-item-label)
+    for (const container of targets) {
+      const items = Array.from(container.querySelectorAll('span.rich-menu-item-label'));
+      const menuItem = items.find((s) => {
+        const txt = normalizeText(s.textContent || '');
+        return txt.includes('acompanha o relator') || txt.includes('acompanhar este voto') || txt.includes('acompanhar relator');
+      });
+      if (menuItem) return menuItem;
+    }
+
+    return null;
+  }
+
+  function hasAction(tr, label) {
+    if (!tr) return false;
+    const normTarget = normalizeText(label);
+    const targets = [tr];
+    const nextTr = tr.nextElementSibling;
+    if (nextTr && !cnjOf(nextTr)) targets.push(nextTr);
+
+    for (const container of targets) {
+      const items = Array.from(container.querySelectorAll('span.rich-menu-item-label, button, a, input[type="button"], input[type="submit"], [role="button"]'));
+      const found = items.some((s) => {
+        const txt = normalizeText((s.innerText || s.value || s.textContent || '') + ' ' + (s.title || ''));
+        return txt.includes(normTarget);
+      });
+      if (found) return true;
+    }
+    return false;
+  }
 
   const CNJ_REGEX = /\b\d{7}[-.\s]?\d{2}[-.\s]?\d{4}[-.\s]?8[-.\s]?\d{2}[-.\s]?\d{4}\b/;
 
@@ -678,6 +738,76 @@
       magistrado: m ? m[2].trim() : '',
       fullText: raw
     };
+  }
+
+  // Extrai o texto da Ementa / Voto / Relatório do Relator
+  // Busca em:
+  // 1) Elementos painelVotoRelJulg dentro de tr
+  // 2) Linha subsequente de detalhe (nextElementSibling quando expandido no PJe)
+  // 3) Elementos associados pelo ID de processo (ex: relprocs:1116826:painelVotoRelJulg:j_id1100)
+  // 4) Conteúdo de texto expandido na célula
+  function extractEmentaAndVoto(tr) {
+    if (!tr) return '';
+    const textParts = [];
+
+    // 1. Dentro do próprio tr
+    const insideEls = tr.querySelectorAll('[id*="painelVotoRelJulg"], [id*="painelVoto"], [id*="VotoRel"], [id*="votoRel"], [id*="ementa"], [id*="Ementa"]');
+    insideEls.forEach((el) => {
+      const t = (el.innerText || el.textContent || '').trim();
+      if (t) textParts.push(t);
+    });
+
+    // 2. Linha subsequente de detalhe (nextElementSibling quando expandido no PJe)
+    const nextTr = tr.nextElementSibling;
+    if (nextTr && !cnjOf(nextTr)) {
+      const subEls = nextTr.querySelectorAll('[id*="painelVotoRelJulg"], [id*="painelVoto"], [id*="VotoRel"], [id*="votoRel"], [id*="ementa"], [id*="Ementa"]');
+      subEls.forEach((el) => {
+        const t = (el.innerText || el.textContent || '').trim();
+        if (t) textParts.push(t);
+      });
+      const nextTxt = (nextTr.innerText || nextTr.textContent || '').trim();
+      if (nextTxt) textParts.push(nextTxt);
+    }
+
+    // 3. Busca por qualquer PID ou número relprocs associado
+    const pids = [];
+    const checkId = (idStr) => {
+      if (!idStr) return;
+      const m = idStr.match(/relprocs:(\d+)/);
+      if (m && !pids.includes(m[1])) pids.push(m[1]);
+    };
+    checkId(tr.id);
+    tr.querySelectorAll('[id*="relprocs:"]').forEach((e) => checkId(e.id));
+    if (nextTr) {
+      checkId(nextTr.id);
+      nextTr.querySelectorAll('[id*="relprocs:"]').forEach((e) => checkId(e.id));
+    }
+
+    pids.forEach((p) => {
+      const byPidEls = document.querySelectorAll(`[id*="${p}:painelVotoRelJulg"], [id*="painelVotoRelJulg"][id*="${p}"]`);
+      byPidEls.forEach((el) => {
+        const t = (el.innerText || el.textContent || '').trim();
+        if (t) textParts.push(t);
+      });
+    });
+
+    // 4. Elementos painelVotoRelJulg contidos no tr ou nextTr
+    const allPainelEls = document.querySelectorAll('[id*="painelVotoRelJulg"]');
+    allPainelEls.forEach((el) => {
+      if (tr.contains(el) || (nextTr && nextTr.contains(el))) {
+        const t = (el.innerText || el.textContent || '').trim();
+        if (t) textParts.push(t);
+      }
+    });
+
+    // 5. Célula td2 com texto longo do voto renderizado
+    const td2 = tr.querySelector(':scope > td:nth-of-type(2)') || tr;
+    const rawTd2 = (td2.innerText || '').trim();
+    if (rawTd2.length > 250) {
+      textParts.push(rawTd2);
+    }
+
+    return textParts.join('\n').trim();
   }
 
   function parseRow(tr) {
@@ -734,17 +864,9 @@
       assunto = lines.slice(idxCnjLine + 1).join(' ').trim();
     }
 
-    // Extração da Ementa / Voto do Relator (ex: //*[@id="relprocs:1116826:painelVotoRelJulg:j_id1100"])
+    // Extração da Ementa / Voto / Relatório do Relator
     const pid = pidOf(tr);
-    let ementa = '';
-    const ementaEl = tr.querySelector('[id*="painelVotoRelJulg"]') ||
-                     (pid ? document.querySelector(`[id^="relprocs:${pid}:painelVotoRelJulg"]`) : null) ||
-                     tr.querySelector('[id*="painelVotoRel"]') ||
-                     tr.querySelector('[id*="painelVoto"]') ||
-                     tr.querySelector('[id*="ementa"]');
-    if (ementaEl) {
-      ementa = (ementaEl.innerText || ementaEl.textContent || '').trim();
-    }
+    const ementa = extractEmentaAndVoto(tr);
 
     return {
       element: tr,
@@ -758,11 +880,11 @@
       orgaoName: hd.orgaoJulgador,
       tipoVotoRelator,                  // Tipo de voto do relator (ex: "Procedente", "Conhecido e não provido")
       assunto,                          // Linhas de assunto / partes abaixo do CNJ
-      ementa,                           // Texto extraído do painelVotoRelJulg (Ementa / Voto do Relator)
+      ementa,                           // Texto extraído da Ementa / Voto do Relator
       placarName: orgaoEl ? ownText(orgaoEl) : '',
-      isAlreadyVoted: hasMenu(tr, 'Remover voto'),
+      isAlreadyVoted: hasAction(tr, 'remover voto'),
       isNotVoter: norm.includes('nao votante'),
-      hasVoteItem: hasMenu(tr, 'Acompanha o relator'),
+      hasVoteItem: Boolean(findVoteOption(tr)),
       manualReason
     };
   }
@@ -789,11 +911,11 @@
     }
   }
 
-  // Clica em "Acompanha o relator" SOMENTE dentro da linha informada.
+  // Clica em "Acompanha o relator" ou no botão "ACOMPANHAR ESTE VOTO"
   function clickAcompanha(tr) {
-    const item = menuItems(tr).find((s) => normalizeText(s.textContent) === 'acompanha o relator');
-    if (!item) return false;
-    realClick(item);
+    const btn = findVoteOption(tr);
+    if (!btn) return false;
+    realClick(btn);
     return true;
   }
 
