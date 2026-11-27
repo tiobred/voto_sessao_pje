@@ -1,4 +1,4 @@
-// Popup JS - PJe Voto Automático
+// Popup JS - Assistente de Sessão Virtual
 
 document.addEventListener('DOMContentLoaded', async () => {
   const relatoresListEl = document.getElementById('relatores-list');
@@ -119,6 +119,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Panel Control Buttons
   const showPanelBtn = document.getElementById('show-panel-btn');
   const hidePanelBtn = document.getElementById('hide-panel-btn');
+  const openWindowBtn = document.getElementById('open-window-btn');
 
   async function sendToActivePjeTab(action) {
     try {
@@ -136,6 +137,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
   if (hidePanelBtn) {
     hidePanelBtn.addEventListener('click', () => sendToActivePjeTab('CLOSE_PANEL'));
+  }
+  if (openWindowBtn) {
+    openWindowBtn.addEventListener('click', () => {
+      chrome.runtime.sendMessage({ action: 'OPEN_DETACHED_WINDOW' });
+      window.close();
+    });
   }
 
   renderRelatores();

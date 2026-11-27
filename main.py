@@ -6,7 +6,7 @@ from voting_bot import VotingBot
 
 def run_cli_mode(mode: str = "simulacao"):
     print("=" * 65)
-    print("ROBÔ DE VOTO PJe - PLENÁRIO VIRTUAL (TJBA)")
+    print("ASSISTENTE DE SESSÃO VIRTUAL - PJe (TJBA)")
     print("Perfil: Desembargador Raimundo Nonato")
     print(f"Modo: {mode.upper()}")
     print("Pressione ESC ou F12 para parar a qualquer momento.")
@@ -23,7 +23,7 @@ def run_cli_mode(mode: str = "simulacao"):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Robô de Voto PJe - Plenário Virtual")
+    parser = argparse.ArgumentParser(description="Assistente de Sessão Virtual - Plenário Virtual")
     parser.add_argument("--cli", action="store_true", help="Executar em modo linha de comando (sem GUI)")
     parser.add_argument("--mode", choices=["simulacao", "assistido", "completo"], default="simulacao", help="Modo de execução no CLI")
 

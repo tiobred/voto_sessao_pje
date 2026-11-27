@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8">
-  <title>PJe Voto Automático</title>
+  <title>Assistente de Sessão Virtual</title>
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
@@ -12,7 +12,7 @@
       <div class="header-brand">
         <span class="header-icon">⚖️</span>
         <div>
-          <h1>PJe Voto Automático</h1>
+          <h1>Assistente de Sessão Virtual</h1>
           <p class="subtitle">Des. Raimundo Nonato (TJBA)</p>
         </div>
       </div>
@@ -86,20 +86,23 @@
 
     <!-- Floating Panel Control -->
     <section class="section">
-      <label class="section-title">Painel Flutuante no PJe</label>
+      <label class="section-title">Visualização do Assistente</label>
       <div style="display:flex; gap:8px;">
         <button id="show-panel-btn" class="btn-primary" style="flex:1; justify-content:center; display:flex; align-items:center; gap:6px; font-weight:600; cursor:pointer;">
-          👁️ Abrir / Expandir (Alt+V)
+          👁️ Expandir (Alt+V)
         </button>
         <button id="hide-panel-btn" style="flex:1; background:rgba(239,68,68,0.15); border:1px solid rgba(239,68,68,0.3); color:#f87171; border-radius:6px; font-weight:600; font-size:11.5px; cursor:pointer; padding:6px 10px;">
           ✕ Ocultar
         </button>
       </div>
+      <button id="open-window-btn" style="width:100%; margin-top:8px; background:linear-gradient(135deg, #0284c7, #0369a1); border:1px solid #38bdf8; color:#ffffff; border-radius:6px; font-weight:600; font-size:12px; cursor:pointer; padding:8px 10px; display:flex; align-items:center; justify-content:center; gap:6px;">
+        🪟 Abrir em Janela Separada (Outro Monitor)
+      </button>
     </section>
 
     <!-- Footer -->
     <footer class="popup-footer">
-      <span class="footer-tip">O painel inicia minimizado fora de sessões e expande ao abrir uma sessão. Atalho: <b>Alt + V</b>.</span>
+      <span class="footer-tip">O assistente inicia flutuante como pílula até expandir. Atalhos: <b>Alt + V</b> (Painel) e <b>Alt + J</b> (Janela Externa).</span>
     </footer>
   </div>
 

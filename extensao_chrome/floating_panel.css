@@ -1,4 +1,4 @@
-/* PJe Voto Automático - Estilos do Painel Flutuante e Linhas da Tabela */
+/* Assistente de Sessão Virtual - Estilos do Painel Flutuante e Linhas da Tabela */
 
 /* Custom Font & Reset */
 #pje-voto-root {
@@ -1176,6 +1176,29 @@
   color: #ef4444;
 }
 
+.pje-minibar-detach {
+  background: rgba(56, 189, 248, 0.15);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  color: #38bdf8;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 9999px;
+  font-size: 11px;
+  line-height: 1;
+  margin-left: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s ease;
+}
+
+.pje-minibar-detach:hover {
+  background: rgba(56, 189, 248, 0.35);
+  color: #ffffff;
+  border-color: #38bdf8;
+  transform: scale(1.08);
+}
+
 /* Footer / Minimalist & Clean */
 .pje-card-footer {
   padding: 8px 14px;
@@ -1541,3 +1564,372 @@ tr.pje-auto-row-already {
   color: #3730a3;
   border: 1px solid #818cf8;
 }
+
+/* ======================================================================
+   CONFERÊNCIA DE PROCESSOS & NOTA ADESIVA FLUTUANTE (WINDOWS STICKY NOTE)
+   ====================================================================== */
+
+/* Efeito Holofote Pulsante na Linha da Tabela do PJe */
+@keyframes pje-spotlight-pulse {
+  0% { box-shadow: inset 0 0 0 3px #eab308, 0 0 16px rgba(234, 179, 8, 0.7); background-color: rgba(234, 179, 8, 0.22) !important; }
+  50% { box-shadow: inset 0 0 0 3px #facc15, 0 0 28px rgba(250, 204, 21, 0.95); background-color: rgba(234, 179, 8, 0.38) !important; }
+  100% { box-shadow: inset 0 0 0 3px #eab308, 0 0 16px rgba(234, 179, 8, 0.7); background-color: rgba(234, 179, 8, 0.22) !important; }
+}
+
+.pje-row-inspected-spotlight {
+  animation: pje-spotlight-pulse 1s infinite alternate !important;
+  transition: all 0.25s ease !important;
+}
+
+/* Wrapper da Caixa de Confirmação */
+#pje-confirm,
+.pje-confirm-box {
+  margin: 8px 0;
+  padding: 12px 14px;
+  border: 2px solid #f59e0b;
+  border-radius: 9px;
+  background: rgba(245, 158, 11, 0.12);
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #fef3c7;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-sizing: border-box;
+}
+
+.pje-confirm-header-title {
+  font-weight: 800;
+  font-size: 13.5px;
+  color: #ffffff;
+}
+
+.pje-confirm-header-desc {
+  font-size: 11px;
+  color: #fbbf24;
+  margin-top: 2px;
+}
+
+/* Barra de ferramentas de seleção */
+.pje-confirm-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(245, 158, 11, 0.3);
+  border-radius: 6px;
+  font-size: 11.5px;
+  gap: 8px;
+}
+
+.pje-confirm-select-all-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font-weight: 700;
+  color: #f8fafc;
+  user-select: none;
+}
+
+.pje-confirm-select-all-label input[type="checkbox"],
+.pje-confirm-item-chk {
+  accent-color: #f59e0b;
+  width: 15px;
+  height: 15px;
+  cursor: pointer;
+}
+
+.pje-confirm-hint {
+  font-size: 10.5px;
+  color: #94a3b8;
+  font-style: italic;
+}
+
+/* Lista de Processos Elegíveis */
+.pje-confirm-items-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 240px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.pje-confirm-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 6px;
+  transition: all 0.15s ease;
+  cursor: default;
+}
+
+.pje-confirm-item:hover {
+  background: rgba(30, 41, 59, 0.95);
+  border-color: #f59e0b;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+
+.pje-confirm-item.unchecked {
+  opacity: 0.55;
+  background: rgba(15, 23, 42, 0.4);
+}
+
+.pje-confirm-item-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.pje-confirm-item-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pje-confirm-cnj-link {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 700;
+  color: #38bdf8;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.pje-confirm-cnj-link:hover {
+  color: #facc15;
+  text-decoration: underline;
+}
+
+.pje-confirm-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 10.5px;
+}
+
+.pje-confirm-relator {
+  color: #cbd5e1;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 220px;
+}
+
+.pje-confirm-tipo-voto {
+  background: rgba(16, 185, 129, 0.18);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  border-radius: 3px;
+  padding: 1px 5px;
+  font-weight: 600;
+}
+
+.pje-confirm-crit-tag {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  border-radius: 3px;
+  padding: 1px 5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pje-btn-inspect-sticky {
+  background: rgba(234, 179, 8, 0.15);
+  border: 1px solid rgba(234, 179, 8, 0.4);
+  color: #facc15;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: all 0.15s ease;
+  flex-shrink: 0;
+}
+
+.pje-btn-inspect-sticky:hover {
+  background: #eab308;
+  color: #000000;
+  box-shadow: 0 0 10px rgba(234, 179, 8, 0.5);
+}
+
+.pje-confirm-actions-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+/* ======================================================================
+   POPOVER NOTA ADESIVA DO WINDOWS (ESTILO STICKY NOTE)
+   ====================================================================== */
+.pje-sticky-note-popover {
+  position: fixed;
+  z-index: 2147483647 !important;
+  width: 400px;
+  max-width: 92vw;
+  background: #1e1e1e !important;
+  border: 1px solid rgba(234, 179, 8, 0.55) !important;
+  border-radius: 8px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.8), 0 0 20px rgba(234, 179, 8, 0.25) !important;
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif !important;
+  color: #f1f5f9 !important;
+  animation: pje-popover-in 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: auto;
+}
+
+@keyframes pje-popover-in {
+  from { opacity: 0; transform: scale(0.96) translateY(-4px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+/* Barra Superior Amarela Estilo Sticky Note */
+.pje-sticky-note-header {
+  background: #eab308 !important;
+  height: 34px;
+  min-height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px;
+  color: #000000 !important;
+  font-weight: 700;
+  font-size: 12px;
+  user-select: none;
+  border-top-left-radius: 7px;
+  border-top-right-radius: 7px;
+}
+
+.pje-sticky-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pje-sticky-btn {
+  background: transparent;
+  border: none;
+  color: #000000 !important;
+  font-size: 15px;
+  font-weight: bold;
+  cursor: pointer;
+  padding: 1px 6px;
+  border-radius: 3px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.12s ease;
+}
+
+.pje-sticky-btn:hover {
+  background: rgba(0, 0, 0, 0.15);
+}
+
+.pje-sticky-btn-close:hover {
+  background: #dc2626 !important;
+  color: #ffffff !important;
+}
+
+/* Corpo da Nota Adesiva */
+.pje-sticky-note-body {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 440px;
+  overflow-y: auto;
+  font-size: 12px;
+  line-height: 1.5;
+  background: #1e1e1e !important;
+}
+
+.pje-sticky-pure-ementa {
+  padding: 12px 14px !important;
+}
+
+.pje-sticky-field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.pje-sticky-field-label {
+  font-size: 10.5px;
+  text-transform: uppercase;
+  font-weight: 700;
+  color: #eab308 !important;
+  letter-spacing: 0.4px;
+}
+
+.pje-sticky-field-value {
+  color: #f8fafc;
+  word-break: break-word;
+}
+
+.pje-sticky-criterion-box {
+  background: rgba(234, 179, 8, 0.12);
+  border: 1px solid rgba(234, 179, 8, 0.35);
+  border-radius: 6px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pje-sticky-ementa-box {
+  background: #121212 !important;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  padding: 12px 14px;
+  max-height: 350px;
+  overflow-y: auto;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.55;
+  color: #f1f5f9 !important;
+  word-break: break-word;
+  white-space: pre-wrap;
+}
+
+/* Grifo Amarelo do Critério */
+.pje-sticky-highlight {
+  background-color: #facc15 !important;
+  color: #000000 !important;
+  font-weight: 800 !important;
+  padding: 1px 4px !important;
+  border-radius: 3px !important;
+  box-shadow: 0 0 6px rgba(250, 204, 21, 0.6);
+}
+
+.pje-sticky-footer-hint {
+  font-size: 10.5px;
+  color: #94a3b8;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding-top: 8px;
+  font-style: italic;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+

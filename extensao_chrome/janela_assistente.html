@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Assistente de Sessão Virtual - PJe TJBA</title>
+  <link rel="stylesheet" href="janela_assistente.css">
+</head>
+<body class="standalone-body">
+  <div class="standalone-container" id="pje-standalone-root">
+    <!-- Barra de Status de Conexão com a aba do PJe -->
+    <div class="pje-connection-bar">
+      <div class="pje-conn-status">
+        <span class="pje-conn-dot" id="conn-dot"></span>
+        <span id="conn-text" style="color:#94a3b8;">Localizando sessão aberta do PJe...</span>
+      </div>
+      <button id="btn-reconnect" class="pje-btn-reconnect" title="Buscar abas do PJe novamente">🔄 Reconectar</button>
+    </div>
+
+    <!-- Card Principal -->
+    <div class="pje-floating-card" id="pje-card">
+      <div class="pje-card-header" id="pje-drag-handle">
+        <div class="pje-header-title">
+          <span class="pje-header-icon">⚖️</span>
+          <div class="pje-header-text-group">
+            <span class="pje-header-main-text">Assistente de Sessão Virtual</span>
+            <span class="pje-header-sub-badge">Janela Independente</span>
+          </div>
+        </div>
+        <div class="pje-header-actions">
+          <button class="pje-btn-icon" id="pje-btn-sound" title="Alternar som / avisos sonoros">🔊</button>
+        </div>
+      </div>
+
+      <!-- Banner de Status & Perfil -->
+      <div class="pje-status-banner">
+        <div class="pje-status-indicator">
+          <div class="pje-status-dot idle" id="pje-status-dot"></div>
+          <span id="pje-status-text">Pronto para iniciar</span>
+        </div>
+        <div class="pje-profile-tag">Des. Raimundo Nonato</div>
+      </div>
+
+      <!-- Abas de Navegação -->
+      <div class="pje-tabs-header">
+        <button class="pje-tab-btn active" data-tab="voto">⚡ Votação</button>
+        <button class="pje-tab-btn" data-tab="criterios">🎯 Critérios <span class="pje-tab-badge" id="cnt-tab-rules">0</span></button>
+        <button class="pje-tab-btn" data-tab="votos">📜 Votados <span class="pje-tab-badge" id="cnt-tab-votos">0</span></button>
+        <button class="pje-tab-btn" data-tab="logs">📋 Logs</button>
+      </div>
+
+      <!-- ABA 1: VOTAÇÃO -->
+      <div class="pje-tab-content active" id="tab-voto">
+        <div class="pje-dashboard-grid">
+          <!-- Coluna 1: Comandos & Ações -->
+          <div class="pje-col-controls">
+            <div class="pje-actions-panel">
+              <div class="pje-btn-row">
+                <button class="pje-btn pje-btn-filter" id="pje-btn-filter-nao" title="Aplica o filtro 'Situação do voto = Não' para exibir apenas processos pendentes">
+                  ⚡ Filtrar "Não"
+                </button>
+                <button class="pje-btn pje-btn-start" id="pje-btn-start-session" title="Inicia a votação automática nos processos visíveis que atendem aos critérios">
+                  ▶ Votar nesta Sessão
+                </button>
+              </div>
+              <div class="pje-btn-row">
+                <button class="pje-btn pje-btn-pause" id="pje-btn-pause" disabled title="Pausar a votação temporariamente">
+                  ⏸ Pausar
+                </button>
+                <button class="pje-btn pje-btn-stop" id="pje-btn-stop" disabled title="Parar a automação imediatamente">
+                  ⏹ Parar
+                </button>
+              </div>
+              <div class="pje-danger-zone">
+                <button class="pje-btn pje-btn-remove" id="pje-btn-remove-votes" title="Abre a confirmação para desfazer votos registrados">
+                  🔄 Remover meus votos (teste)
+                </button>
+                <label class="pje-danger-chk-label" title="Se marcado, remove todos os votos da sessão onde foi votado 'Acompanha o relator'">
+                  <input type="checkbox" id="pje-chk-remove-all" />
+                  <span>remover também de outros dias</span>
+                </label>
+              </div>
+            </div>
+
+            <!-- Confirm Box (Modal inside panel) -->
+            <div class="pje-confirm-box" id="pje-confirm-box" style="display: none;"></div>
+
+            <!-- Summary Rules Card -->
+            <div class="pje-summary-rules-card" id="pje-summary-rules-card" title="Clique para abrir a aba Critérios">
+              <div class="pje-summary-rules-left">
+                <div class="pje-summary-rules-icon">🎯</div>
+                <div>
+                  <div class="pje-summary-rules-title" id="pje-summary-rules-title">Regras de Votação Ativas</div>
+                  <div class="pje-summary-rules-desc" id="pje-summary-rules-desc">O assistente votará quando atender a qualquer uma das regras</div>
+                </div>
+              </div>
+              <button type="button" class="pje-summary-rules-btn" id="pje-btn-go-to-criterios">Ver Regras ›</button>
+            </div>
+
+            <!-- Speed & Timing Profile -->
+            <div class="pje-speed-container">
+              <div class="pje-speed-header">
+                <span class="pje-speed-title">⚡ Velocidade e Intervalos Dinâmicos:</span>
+                <select class="pje-speed-select" id="pje-speed-select">
+                  <option value="natural" selected>👤 Natural / Humano (1.8s - 3.2s)</option>
+                  <option value="rapido">⚡ Rápido Dinâmico (1.2s - 2.0s)</option>
+                  <option value="cauteloso">🛡️ Cauteloso / Seguro (2.5s - 4.5s)</option>
+                  <option value="custom">⚙️ Personalizado (Ajuste Fino)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <!-- Coluna 2: Métricas & Logs em Tempo Real -->
+          <div class="pje-col-monitor">
+            <!-- Counters Grid -->
+            <div class="pje-stats-grid">
+              <div class="pje-stat-card success">
+                <div class="pje-stat-val" id="cnt-voted">0</div>
+                <div class="pje-stat-label">Votados na sessão</div>
+              </div>
+              <div class="pje-stat-card warn">
+                <div class="pje-stat-val" id="cnt-crit">0</div>
+                <div class="pje-stat-label">Pulados (Critérios)</div>
+              </div>
+              <div class="pje-stat-card info">
+                <div class="pje-stat-val" id="cnt-rel">0</div>
+                <div class="pje-stat-label">Pulados (Relator)</div>
+              </div>
+              <div class="pje-stat-card neutral">
+                <div class="pje-stat-val" id="cnt-already">0</div>
+                <div class="pje-stat-label">Já Votados</div>
+              </div>
+            </div>
+
+            <!-- Mini Live Log -->
+            <div class="pje-log-preview-box">
+              <div class="pje-log-preview-header">
+                <span>Últimas Ações</span>
+                <span class="pje-log-preview-badge" id="pje-last-log-badge">Ao vivo</span>
+              </div>
+              <div class="pje-log-preview-list" id="pje-log-preview-list">
+                <div style="color: #64748b; font-size: 11px; padding: 4px 0;">Assistente pronto. Selecione uma ação para iniciar.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ABA 2: CRITÉRIOS -->
+      <div class="pje-tab-content" id="tab-criterios" style="display: none;">
+        <div class="pje-criterios-header-bar">
+          <div class="pje-criterios-main-title">🎯 Regras de Acompanhamento de Voto</div>
+          <div class="pje-criterios-subtitle">O assistente votará "Acompanha o relator" quando o processo atender a qualquer critério ativo abaixo.</div>
+        </div>
+
+        <button type="button" class="pje-btn-open-add-rule" id="pje-btn-show-add-drawer">
+          ➕ Adicionar Novo Critério
+        </button>
+
+        <!-- Drawer de Cadastro / Edição -->
+        <div class="pje-drawer" id="pje-add-rule-drawer" style="display: none;">
+          <div class="pje-drawer-header">
+            <span class="pje-drawer-title" id="pje-add-rule-title">➕ Configurar Novo Critério de Voto</span>
+            <button type="button" class="pje-drawer-close" id="pje-btn-close-drawer">✕</button>
+          </div>
+          <input type="hidden" id="pje-rule-editing-id" value="" />
+          <div class="pje-form-group">
+            <label class="pje-form-label">Órgão Julgador / Câmara:</label>
+            <input type="text" class="pje-input" id="pje-rule-orgao" placeholder="Ex: 2ª Câmara Cível ou deixe vazio para Qualquer" />
+          </div>
+          <div class="pje-form-group">
+            <label class="pje-form-label">Tipo de Voto do Relator:</label>
+            <select class="pje-input" id="pje-rule-tipovoto-select">
+              <option value="QUALQUER">Qualquer tipo de voto</option>
+              <option value="VOTO_PROFERIDO">Apenas Voto Proferido / Anexado</option>
+              <option value="COM_EMENTA">Apenas com Ementa Presente</option>
+              <option value="PROVIMENTO">Provimento ao recurso</option>
+              <option value="DESPROVIMENTO">Negado provimento / Desprovimento</option>
+            </select>
+          </div>
+          <div class="pje-form-group">
+            <label class="pje-form-label">Assunto / Classe (palavras-chave):</label>
+            <input type="text" class="pje-input" id="pje-rule-assunto" placeholder="Ex: Obrigação de Fazer, ICMS, Dano Moral" />
+          </div>
+          <div class="pje-form-group">
+            <label class="pje-form-label">Ementa / Texto do Voto (palavras-chave):</label>
+            <input type="text" class="pje-input" id="pje-rule-ementa" placeholder="Ex: prescrição, decadência, recurso desprovido" />
+          </div>
+          <div class="pje-drawer-actions">
+            <button type="button" class="pje-btn pje-btn-add" id="pje-btn-add-rule">✔ Salvar Este Critério</button>
+            <button type="button" class="pje-btn pje-btn-stop" id="pje-btn-cancel-drawer">Cancelar</button>
+          </div>
+        </div>
+
+        <div class="pje-rules-list-container" id="pje-rules-list-container"></div>
+      </div>
+
+      <!-- ABA 3: VOTADOS -->
+      <div class="pje-tab-content" id="tab-votos" style="display: none;">
+        <div class="pje-voted-header-bar">
+          <div class="pje-voted-title">Histórico de Processos Votados</div>
+          <div class="pje-voted-controls">
+            <button type="button" class="pje-btn-action-small" id="pje-btn-export-excel-tab" title="Exporta planilha Excel completa (.xls)">📊 Excel</button>
+            <button type="button" class="pje-btn-action-small" id="pje-btn-export-csv-tab" title="Exporta dados em CSV">📄 CSV</button>
+            <button type="button" class="pje-btn-action-small pje-btn-clear" id="pje-btn-clear-votos" title="Limpar histórico da lista">🗑️ Limpar</button>
+          </div>
+        </div>
+        <div class="pje-voted-container" id="pje-voted-container">
+          <div style="color:#94a3b8; font-size:11px; text-align:center; padding:16px 8px;">Nenhum processo votado registrado nesta sessão.</div>
+        </div>
+      </div>
+
+      <!-- ABA 4: LOGS -->
+      <div class="pje-tab-content" id="tab-logs" style="display: none;">
+        <div class="pje-logs-header-bar">
+          <span style="font-weight:600; font-size:12px; color:#f8fafc;">Auditoria da Sessão em Tempo Real</span>
+        </div>
+        <div class="pje-logs-container" id="pje-logs-container"></div>
+      </div>
+
+      <!-- Rodapé Minimalista Fixo -->
+      <div class="pje-card-footer">
+        <div class="pje-footer-audit-row">
+          <button class="pje-btn-audit-excel" id="pje-btn-export-excel-footer" title="Gera e baixa imediatamente o relatório Excel de auditoria de todos os processos votados">
+            📥 Baixar Relatório Excel (.xls)
+          </button>
+        </div>
+        <div class="pje-footer-info-row">
+          <span class="pje-footer-hint">Arrastável para qualquer monitor</span>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <span class="pje-footer-court-tag">TJBA 2º Grau</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="janela_assistente.js"></script>
+</body>
+</html>

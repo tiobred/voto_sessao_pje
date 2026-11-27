@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "PJe Voto Automático - Plenário Virtual",
-  "version": "1.2.0",
-  "description": "Automação de voto de acompanhamento de relator no PJe Plenário Virtual TJBA (Des. Raimundo Nonato)",
+  "name": "Assistente de Sessão Virtual",
+  "version": "1.5.0",
+  "description": "Assistente de Sessão Virtual - Automação e acompanhamento de voto no PJe Plenário Virtual TJBA (Des. Raimundo Nonato)",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",
@@ -11,7 +11,8 @@
   },
   "permissions": [
     "storage",
-    "activeTab"
+    "activeTab",
+    "tabs"
   ],
   "host_permissions": [
     "*://*.tjba.jus.br/*",
@@ -24,7 +25,7 @@
   },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "PJe Voto Automático - Configurações",
+    "default_title": "Assistente de Sessão Virtual - Configurações",
     "default_icon": {
       "16": "icons/icon16.png",
       "32": "icons/icon32.png",
@@ -55,7 +56,8 @@
     {
       "resources": [
         "icons/*",
-        "floating_panel.css"
+        "floating_panel.css",
+        "janela_assistente.css"
       ],
       "matches": [
         "*://*.tjba.jus.br/*",

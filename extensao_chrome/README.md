@@ -1,6 +1,6 @@
-# ⚖️ Extensão Chrome: PJe Voto Automático (Plenário Virtual)
+# ⚖️ Extensão Chrome: Assistente de Sessão Virtual (Plenário Virtual)
 **Perfil:** Desembargador Raimundo Nonato (TJBA)  
-**Objetivo:** Automatizar com segurança o acompanhamento de voto do relator no Plenário Virtual do PJe 2º Grau.
+**Objetivo:** Assistente seguro para acompanhamento e automação de voto do relator no Plenário Virtual do PJe 2º Grau.
 
 ---
 
@@ -31,7 +31,7 @@
    ```text
    c:\Users\Anderson\robo_voto_deso_raimundo\extensao_chrome
    ```
-6. Pronto! A extensão **"PJe Voto Automático - Plenário Virtual"** aparecerá instalada e ativa.
+6. Pronto! A extensão **"Assistente de Sessão Virtual"** aparecerá instalada e ativa.
 
 ---
 
@@ -51,13 +51,24 @@ Criamos uma página idêntica à tela de sessão do Plenário Virtual do TJBA pa
 
 ---
 
+## 🖥️ Uso com Dois Monitores (Janela Independente)
+
+Para desobstruir 100% da tela do PJe e acompanhar a votação em uma segunda tela:
+1. Pressione **`Alt + J`** (ou clique no botão **`↗️`** no cabeçalho do painel ou na pílula flutuante).
+2. Uma **Janela Independente nativa do Chrome** se abrirá.
+3. Você pode **arrastá-la livremente para o segundo monitor**!
+4. Todos os botões, contadores, critérios e logs sincronizam instantaneamente em tempo real com a aba do PJe.
+
+---
+
 ## 🔄 Como Atualizar a Extensão no Chrome Após as Alterações
 
 Se a extensão já estiver carregada no seu Chrome:
 1. Abra `chrome://extensions`
-2. No card **"PJe Voto Automático - Plenário Virtual"**, clique no ícone de **recarga circular (🔄)**.
+2. No card **"Assistente de Sessão Virtual"**, clique no ícone de **recarga circular (🔄)**.
 3. Volte para a aba do PJe onde a sessão está aberta e pressione **F5** (atualizar a página).
-4. O painel flutuante exibirá o novo botão **"⚡ Filtrar 'Não'"** e **"▶ Votar nesta Sessão"**.
+4. O assistente iniciará como uma **pílula flutuante discreta** (`⚖️ Assistente: Pronto`), expandindo apenas quando você clicar nela ou pressionar **`Alt + V`**.
+
 
 ---
 

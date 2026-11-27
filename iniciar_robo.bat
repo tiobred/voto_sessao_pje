@@ -1,6 +1,6 @@
 @echo off
-title Robô de Voto PJe - Des. Raimundo Nonato
+title Assistente de Sessão Virtual - Des. Raimundo Nonato
 cd /d "%~dp0"
-echo Iniciando Robô de Voto PJe...
+echo Iniciando Assistente de Sessão Virtual...
 python main.py
 pause

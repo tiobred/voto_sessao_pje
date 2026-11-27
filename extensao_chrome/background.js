@@ -1,4 +1,4 @@
-// Background Service Worker - PJe Voto Automático
+// Background Service Worker - Assistente de Sessão Virtual
 
 const DEFAULT_SETTINGS = {
   trustedRelatores: [
@@ -38,7 +38,7 @@ chrome.runtime.onInstalled.addListener(async (details) => {
   if (Object.keys(toSet).length > 0) {
     await chrome.storage.local.set(toSet);
   }
-  console.log("[PJe Voto Auto] Extensão instalada/atualizada com sucesso.");
+  console.log("[Assistente Sessão Virtual] Extensão instalada/atualizada com sucesso.");
 });
 
 // Listener for messages from content scripts
@@ -61,4 +61,54 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     sendResponse({ status: "ok" });
     return true;
   }
+
+  let detachedWindowId = null;
+
+  if (message.action === "OPEN_DETACHED_WINDOW") {
+    const url = chrome.runtime.getURL("janela_assistente.html");
+
+    // Se já houver uma janela aberta, apenas foca nela
+    if (detachedWindowId !== null) {
+      chrome.windows.get(detachedWindowId, (existingWin) => {
+        if (chrome.runtime.lastError || !existingWin) {
+          detachedWindowId = null;
+          criarNovaJanela();
+        } else {
+          chrome.windows.update(detachedWindowId, { focused: true }, () => {
+            sendResponse({ status: "ok", windowId: detachedWindowId, reopened: false });
+          });
+        }
+      });
+      return true;
+    }
+
+    function criarNovaJanela() {
+      chrome.windows.getCurrent((curWin) => {
+        const left = curWin ? Math.max(20, curWin.left + curWin.width + 10) : 100;
+        const top = curWin ? Math.max(20, curWin.top) : 100;
+        chrome.windows.create({
+          url: url,
+          type: "popup",
+          width: 480,
+          height: 820,
+          left: left,
+          top: top,
+          focused: true
+        }, (win) => {
+          detachedWindowId = win ? win.id : null;
+          sendResponse({ status: "ok", windowId: detachedWindowId, reopened: true });
+        });
+      });
+    }
+
+    criarNovaJanela();
+    return true;
+  }
 });
+
+chrome.windows.onRemoved.addListener((winId) => {
+  if (winId === detachedWindowId) {
+    detachedWindowId = null;
+  }
+});
+

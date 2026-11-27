@@ -1,6 +1,6 @@
 @echo off
 chcp 65001 >nul
-title PJe Voto Automático - Instalação no Chrome
+title Assistente de Sessão Virtual - Instalação no Chrome
 
 set "BASE_DIR=%~dp0"
 if exist "%BASE_DIR%extensao_chrome\manifest.json" (
@@ -10,7 +10,7 @@ if exist "%BASE_DIR%extensao_chrome\manifest.json" (
 )
 
 echo ======================================================================
-echo       ⚖️ Instalação / Registro do PJe Voto Automático no Chrome
+echo       ⚖️ Instalação / Registro do Assistente de Sessão Virtual no Chrome
 echo ======================================================================
 echo.
 echo Esta rotina registra a extensão para o usuário atual do Windows.
@@ -25,11 +25,11 @@ echo Criando atalho na Área de Trabalho...
 set "SHORTCUT_SCRIPT=%TEMP%\create_pje_shortcut.vbs"
 (
     echo Set oWS = WScript.CreateObject("WScript.Shell"^)
-    echo sLinkFile = oWS.SpecialFolders("Desktop"^) ^& "\PJe - Sessão com Voto Automático.lnk"
+    echo sLinkFile = oWS.SpecialFolders("Desktop"^) ^& "\PJe - Assistente de Sessão Virtual.lnk"
     echo Set oLink = oWS.CreateShortcut(sLinkFile^)
     echo oLink.TargetPath = "%BASE_DIR%iniciar_pje_com_extensao.bat"
     echo oLink.WorkingDirectory = "%BASE_DIR%"
-    echo oLink.Description = "Abre o PJe 2G com a extensão de voto automático ativada"
+    echo oLink.Description = "Abre o PJe 2G com o Assistente de Sessão Virtual ativado"
     echo oLink.WindowStyle = 7
     echo oLink.Save
 ) > "%SHORTCUT_SCRIPT%"
@@ -40,10 +40,10 @@ del "%SHORTCUT_SCRIPT%" >nul 2>&1
 echo.
 echo ======================================================================
 echo  ✓ Atalho criado com sucesso na Área de Trabalho:
-echo    "PJe - Sessão com Voto Automático"
+echo    "PJe - Assistente de Sessão Virtual"
 echo.
 echo  Ao dar dois cliques nesse atalho, o Chrome abrirá diretamente no PJe
-echo  já com o robô de voto carregado e pronto para uso!
+echo  já com o Assistente de Sessão Virtual carregado e pronto para uso!
 echo ======================================================================
 echo.
 pause

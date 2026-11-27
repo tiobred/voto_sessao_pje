@@ -1,9 +1,16 @@
 /**
- * PJe Voto Automático - Plenário Virtual TJBA
+ * Assistente de Sessão Virtual - Plenário Virtual TJBA
  * Extensão Chrome Manifest V3 para Acompanhamento de Relator
  * Perfil: Des. Raimundo Nonato
- * Versão: 1.2.0 (Motor de Critérios Avançados)
+ * Versão: 1.5.0
  *
+ * 1.4.0: Remover votos aplica o filtro "Situação do voto = Sim" antes (repete se houver mais de uma página); a votação (filtro "Não") ignora de saída as linhas "Não votante".
+ * 1.3.2: Remover votos não aborta quando a página bloqueia script injetado; só para se o PJe exigir confirmação nativa.
+ * 1.3.1: A caixa de confirmação rola até ficar visível; o log resumido mostra as 4 ações mais recentes (antes mostrava as mais antigas).
+ * 1.3.0: Botão "Remover meus votos (teste)": remove o voto "Acompanha o relator" (só os registrados pela extensão, salvo opção), com confirmação no painel.
+ * 1.2.3: A aba EMENTA é localizada pelo rótulo (a ordem das abas varia); nunca usa o texto do voto/relatório.
+ * 1.2.2: Assunto/bloqueios lidos só do bloco do processo (o painel da ementa aberto contaminava) e só vota o que foi confirmado.
+ * 1.2.1: Critério de ementa: o painel do relator agora é aberto e lido de verdade (antes a célula do processo era confundida com a ementa).
  * 1.2.0: Motor de critérios compostos (Órgão Julgador + Tipo de Voto do Relator + Assunto/Palavra-chave).
  *        Permite criar regras flexíveis onde cada critério pode ser exato ou 'QUALQUER'.
  *        Preserva bloqueios de segurança (divergência, vista, destaque, voto não liberado).
@@ -32,7 +39,7 @@
   if (window.__PJE_VOTO_INJECTED__) return;
   window.__PJE_VOTO_INJECTED__ = true;
 
-  const VERSION = '1.2.0';
+  const VERSION = '1.5.0';
 
   const TIPOS_VOTO_PADRAO = [
     'QUALQUER',
@@ -74,7 +81,7 @@
   // Frames que não são nem o principal nem a sessão (ex.: iframe do CNJ) não fazem nada nesta versão.
   if (!IS_TOP && !IS_WORKER) return;
 
-  console.log(`[PJe Voto Auto v${VERSION}] Ativo em: ${location.origin}${location.pathname} | ${IS_TOP ? 'TOP' : 'IFRAME'}${IS_WORKER ? ' + SESSAO' : ''}`);
+  console.log(`[Assistente Sessão Virtual v${VERSION}] Ativo em: ${location.origin}${location.pathname} | ${IS_TOP ? 'TOP' : 'IFRAME'}${IS_WORKER ? ' + SESSAO' : ''}`);
 
   const MSG = '__PJE_VOTO__';
 
@@ -306,9 +313,9 @@
     // 1. Critério de Órgão Julgador / Relator (se preenchido e não for 'Qualquer')
     const ruleOrgao = (rule.orgao || '').trim();
     const isQualquerOrgao = !ruleOrgao ||
-                            normalizeText(ruleOrgao) === 'qualquer' ||
-                            normalizeText(ruleOrgao).startsWith('qualquer') ||
-                            normalizeText(ruleOrgao).includes('qualquer orgao');
+      normalizeText(ruleOrgao) === 'qualquer' ||
+      normalizeText(ruleOrgao).startsWith('qualquer') ||
+      normalizeText(ruleOrgao).includes('qualquer orgao');
 
     if (!isQualquerOrgao) {
       const c = phraseNorm(ruleOrgao);
@@ -317,15 +324,15 @@
       const normMagistrado = phraseNorm(det.magistrado);
 
       const matchExact = (normHeader && normHeader === c) ||
-                         (normOrgao && normOrgao === c) ||
-                         (normMagistrado && normMagistrado === c);
+        (normOrgao && normOrgao === c) ||
+        (normMagistrado && normMagistrado === c);
 
       if (!matchExact) {
         // Checagem estrita de nome do magistrado
         const nt = normMagistrado.split(' ').filter((x) => x.length > 2);
         const ct = c.split(' ').filter((x) => x.length > 2);
         const matchMag = ct.length >= 2 && nt.length >= 2 && ct.length === nt.length &&
-                         ct.every((x) => nt.includes(x)) && nt.every((x) => ct.includes(x));
+          ct.every((x) => nt.includes(x)) && nt.every((x) => ct.includes(x));
         if (!matchMag) return null;
       }
     }
@@ -333,9 +340,9 @@
     // 2. Critério de Tipo de Voto do Relator (se preenchido e não for 'Qualquer')
     const ruleTipo = (rule.tipoVoto || '').trim();
     const isQualquerTipo = !ruleTipo ||
-                           normalizeText(ruleTipo) === 'qualquer' ||
-                           normalizeText(ruleTipo).startsWith('qualquer') ||
-                           normalizeText(ruleTipo).includes('qualquer tipo');
+      normalizeText(ruleTipo) === 'qualquer' ||
+      normalizeText(ruleTipo).startsWith('qualquer') ||
+      normalizeText(ruleTipo).includes('qualquer tipo');
 
     if (!isQualquerTipo) {
       const normTipoRow = normalizeText(det.tipoVotoRelator || '');
@@ -379,6 +386,66 @@
     }
 
     return rule;
+  }
+
+  // Texto legível do critério que levou ao voto (vai para o relatório Excel/CSV e para a aba "Votados")
+  function palavrasEncontradas(textoNorm, listaRegra) {
+    const kws = normalizeText(listaRegra || '').split(/[,;]+/).map((k) => k.trim()).filter(Boolean);
+    return kws.filter((kw) => containsWord(textoNorm, kw) || textoNorm.includes(kw));
+  }
+
+  function describeCriterio(hit, det) {
+    if (!hit) return 'Não registrado';
+    if (hit.id === 'legacy') return `Lista de relatores de confiança: ${hit.orgao || '-'}`;
+    const qualquer = (v) => { const n = normalizeText(v || ''); return !n || n.startsWith('qualquer'); };
+    const partes = [];
+    if (!qualquer(hit.orgao)) partes.push(`Órgão/Relator: ${String(hit.orgao).trim()}`);
+    if (!qualquer(hit.tipoVoto)) partes.push(`Tipo de voto do relator: ${String(hit.tipoVoto).trim()}`);
+    if ((hit.assunto || '').trim()) {
+      const ach = palavrasEncontradas(normalizeText(det.assunto || ''), hit.assunto);
+      partes.push(`Assunto contém: ${ach.length ? ach.join(', ') : String(hit.assunto).trim()}`);
+    }
+    if ((hit.ementa || '').trim()) {
+      const ach = palavrasEncontradas(normalizeText(det.ementa || ''), hit.ementa);
+      partes.push(`Ementa contém: ${ach.length ? ach.join(', ') : String(hit.ementa).trim()}`);
+    }
+    return partes.length ? partes.join(' | ') : 'Regra sem restrições (qualquer processo)';
+  }
+
+  function getMatchedTerms(hit, det) {
+    if (!hit) return [];
+    const terms = [];
+    if (hit.ementa && (hit.ementa || '').trim()) {
+      const ach = palavrasEncontradas(normalizeText(det.ementa || ''), hit.ementa);
+      terms.push(...ach);
+    }
+    if (hit.assunto && (hit.assunto || '').trim()) {
+      const ach = palavrasEncontradas(normalizeText(det.assunto || ''), hit.assunto);
+      terms.push(...ach);
+    }
+    if (hit.tipoVoto && !String(hit.tipoVoto).startsWith('QUALQUER')) {
+      terms.push(String(hit.tipoVoto).trim());
+    }
+    if (hit.orgao && !String(hit.orgao).startsWith('QUALQUER')) {
+      terms.push(String(hit.orgao).trim());
+    }
+    return [...new Set(terms.filter(Boolean))];
+  }
+
+  function highlightTermsInText(text, terms) {
+    if (!text) return '';
+    let safe = escapeXml(text);
+    if (!terms || terms.length === 0) return safe;
+    terms.forEach((term) => {
+      const clean = String(term).trim();
+      if (!clean || clean.length < 2) return;
+      try {
+        const escaped = clean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const regex = new RegExp(`(${escaped})`, 'gi');
+        safe = safe.replace(regex, '<mark class="pje-sticky-highlight">$1</mark>');
+      } catch (e) { }
+    });
+    return safe;
   }
 
   // Avalia o processo contra todas as regras ativas configuradas
@@ -514,7 +581,7 @@
         t += durSec + (p / 1000);
       });
     } catch (e) {
-      console.warn('[PJe Voto Auto] Falha ao reproduzir áudio da vitória:', e);
+      console.warn('[Assistente Sessão Virtual] Falha ao reproduzir áudio da vitória:', e);
     }
   }
 
@@ -544,11 +611,11 @@
   let pendingAck = null;
 
   // TOP -> sessão. Só recebem os frames de mesma origem do TOP (targetOrigin), isto é, o frame sessao.seam.
-  function sendCmd(name) {
-    if (IS_WORKER) { runCmd(name); return; } // tela da sessão aberta direto, sem iframes
+  function sendCmd(name, payload) {
+    if (IS_WORKER) { runCmd(name, payload); return; } // tela da sessão aberta direto, sem iframes
     const wins = childWindows(window);
-    wins.forEach((w) => { try { w.postMessage({ [MSG]: true, kind: 'CMD', name }, location.origin); } catch (e) { /* ignora */ } });
-    if (name === 'START' || name === 'FILTER_ONLY' || name === 'INSPECT') {
+    wins.forEach((w) => { try { w.postMessage({ [MSG]: true, kind: 'CMD', name, payload }, location.origin); } catch (e) { /* ignora */ } });
+    if (name === 'START' || name === 'FILTER_ONLY' || name === 'INSPECT' || name === 'REMOVE_VOTES' || name === 'REMOVE_ALL_VOTES') {
       clearTimeout(pendingAck);
       pendingAck = setTimeout(() => {
         addLog('Nenhuma tela de sessão respondeu. Abra uma sessão (Plenário Virtual) e tente de novo.', 'warning');
@@ -564,16 +631,19 @@
 
     if (IS_TOP && event.source !== window) {
       if (d.kind === 'SESSION_OPENED') {
+        const root = document.getElementById('pje-voto-root');
+        if (root && root.style.display === 'none') {
+          root.style.display = 'block';
+        }
         let saved = null;
-        try { saved = sessionStorage.getItem('pje_panel_state'); } catch (e) {}
-        if (saved !== 'closed') {
+        try { saved = sessionStorage.getItem('pje_panel_state'); } catch (e) { }
+        // Se o usuário já tiver expandido explicitamente nesta aba, respeita; caso contrário, mantém flutuante
+        if (saved === 'expanded') {
           restorePanel();
-          addLog('Sessão de julgamento detectada. Painel pronto.', 'info');
         } else {
-          const root = document.getElementById('pje-voto-root');
-          if (root) root.style.display = 'block';
           minimizePanel();
         }
+        addLog('Sessão de julgamento detectada. Assistente pronto (flutuante).', 'info');
       }
       else if (d.kind === 'LOG') { pushLog(d.entry); }
       else if (d.kind === 'COUNTERS') { state.counters = d.counters; updateUiCounters(); }
@@ -581,6 +651,7 @@
       else if (d.kind === 'ACK') { clearTimeout(pendingAck); }
       else if (d.kind === 'PLAN') { showConfirmUi(d.plan); }
       else if (d.kind === 'VOTED_RECORD') { registerVotedRecord(d.record); }
+      else if (d.kind === 'VOTE_REMOVED') { unregisterVotedRecord(d.processNum); }
       else if (d.kind === 'SOUND') {
         if (config.soundAlerts) {
           if (d.sound === 'victory') playSennaVictoryTheme();
@@ -590,18 +661,21 @@
     }
     if (IS_WORKER && !IS_TOP && d.kind === 'CMD' && event.source === window.top) {
       toTop({ kind: 'ACK', name: d.name });
-      runCmd(d.name);
+      runCmd(d.name, d.payload);
     }
   });
 
-  function runCmd(name) {
+  function runCmd(name, payload) {
     if (name === 'START') startVotingSession();
     else if (name === 'FILTER_ONLY') applyFilterProferiVotoNao().then(() => addLog('Filtro aplicado (somente filtro).', 'info'));
     else if (name === 'INSPECT') executeInspect();
+    else if (name === 'REMOVE_VOTES') startRemoveVotes(false);
+    else if (name === 'REMOVE_ALL_VOTES') startRemoveVotes(true);
     else if (name === 'PAUSE') pauseAutomation();
     else if (name === 'STOP') stopAutomation();
-    else if (name === 'CONFIRM') { if (planResolver) planResolver(true); }
+    else if (name === 'CONFIRM') { if (planResolver) planResolver(payload || true); }
     else if (name === 'CANCEL') { if (planResolver) planResolver(false); }
+    else if (name === 'INSPECT_PROCESS') { inspectAndScrollToProcess(payload && payload.pid ? payload.pid : payload); }
     if (IS_TOP && IS_WORKER) clearTimeout(pendingAck);
   }
 
@@ -613,6 +687,7 @@
     state.logs.unshift(entry);
     if (state.logs.length > 200) state.logs.pop();
     updateUiLogs();
+    broadcastStateToExternalWindows();
   }
 
   function addLog(message, type = 'info', processNum = '', relator = '') {
@@ -750,87 +825,42 @@
     };
   }
 
-  // Extrai o texto da Ementa / Voto / Relatório do Relator
-  // Busca em:
-  // 1) form:nth-of-type(4) e subsequentes na célula do processo (conforme gravação real do PJe)
-  // 2) Elementos painelVotoRelJulg dentro de tr
-  // 3) Linha subsequente de detalhe (nextElementSibling quando expandido no PJe)
-  // 4) Elementos associados pelo ID de processo (ex: relprocs:1116826:painelVotoRelJulg:j_id1100)
-  // 5) Conteúdo de texto expandido na célula
+  // Extrai SOMENTE o texto da aba EMENTA do painel do relator da própria linha.
+  // O painel (form "...:painelVotoRelJulg") vem VAZIO até o nome do relator ser clicado; depois traz um tabpanel
+  // com as abas EMENTA / VOTO / RELATÓRIO. A ordem das abas NÃO é fixa (às vezes a primeira é o VOTO), então a aba
+  // é localizada pelo RÓTULO "EMENTA" e o conteúdo é o do mesmo índice, esteja ela visível ou não (as abas ocultas
+  // continuam no DOM). Se não houver aba EMENTA, devolve vazio: nunca cai para o texto do voto/relatório.
+  function textoLimpo(el) {
+    if (!el) return '';
+    const c = el.cloneNode(true);
+    c.querySelectorAll('style,script').forEach((n) => n.remove());
+    return (c.textContent || '').replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\s+/g, ' ').trim();
+  }
+
   function extractEmentaAndVoto(tr) {
     if (!tr) return '';
-    const textParts = [];
-    const td2 = tr.querySelector(':scope > td:nth-of-type(2)') || tr;
-
-    // 1. Formulários de detalhe expandidos em td2 (ex: form:nth-of-type(4) registrado no JSON do PJe)
-    const detailForms = td2.querySelectorAll('form:nth-of-type(4), form:nth-of-type(3), form:nth-of-type(5)');
-    detailForms.forEach((f) => {
-      const t = (f.innerText || f.textContent || '').trim();
-      if (t.length > 40) textParts.push(t);
-    });
-
-    // 2. Elementos com id contendo painelVotoRelJulg, votoRel, ementa dentro do próprio tr
-    const insideEls = tr.querySelectorAll('[id*="painelVotoRelJulg"], [id*="painelVoto"], [id*="VotoRel"], [id*="votoRel"], [id*="ementa"], [id*="Ementa"]');
-    insideEls.forEach((el) => {
-      const t = (el.innerText || el.textContent || '').trim();
-      if (t) textParts.push(t);
-    });
-
-    // 3. Linha subsequente de detalhe (nextElementSibling quando expandido no PJe)
-    const nextTr = tr.nextElementSibling;
-    if (nextTr && !cnjOf(nextTr)) {
-      const subEls = nextTr.querySelectorAll('[id*="painelVotoRelJulg"], [id*="painelVoto"], [id*="VotoRel"], [id*="votoRel"], [id*="ementa"], [id*="Ementa"]');
-      subEls.forEach((el) => {
-        const t = (el.innerText || el.textContent || '').trim();
-        if (t) textParts.push(t);
-      });
-      const nextTxt = (nextTr.innerText || nextTr.textContent || '').trim();
-      if (nextTxt && nextTxt.length > 40) textParts.push(nextTxt);
+    const painel = tr.querySelector('[id$=":painelVotoRelJulg"]');
+    if (!painel) return '';
+    const labs = Array.from(painel.querySelectorAll('[id$="_lbl"]'));
+    const conts = Array.from(painel.querySelectorAll('.rich-tabpanel-content'));
+    if (labs.length && conts.length) {
+      const idx = labs.findIndex((l) => /^\s*ementa\b/i.test(l.textContent || ''));
+      if (idx < 0 || !conts[idx]) return '';
+      const t = textoLimpo(conts[idx]);
+      return t.length >= 20 ? t : '';
     }
-
-    // 4. Busca por qualquer PID ou número relprocs associado
-    const pids = [];
-    const checkId = (idStr) => {
-      if (!idStr) return;
-      const m = idStr.match(/relprocs:(\d+)/);
-      if (m && !pids.includes(m[1])) pids.push(m[1]);
-    };
-    checkId(tr.id);
-    tr.querySelectorAll('[id*="relprocs:"]').forEach((e) => checkId(e.id));
-    if (nextTr) {
-      checkId(nextTr.id);
-      nextTr.querySelectorAll('[id*="relprocs:"]').forEach((e) => checkId(e.id));
-    }
-
-    pids.forEach((p) => {
-      const byPidEls = document.querySelectorAll(`[id*="${p}:painelVotoRelJulg"], [id*="painelVotoRelJulg"][id*="${p}"]`);
-      byPidEls.forEach((el) => {
-        const t = (el.innerText || el.textContent || '').trim();
-        if (t) textParts.push(t);
-      });
-    });
-
-    // 5. Elementos painelVotoRelJulg contidos no tr ou nextTr
-    const allPainelEls = document.querySelectorAll('[id*="painelVotoRelJulg"]');
-    allPainelEls.forEach((el) => {
-      if (tr.contains(el) || (nextTr && nextTr.contains(el))) {
-        const t = (el.innerText || el.textContent || '').trim();
-        if (t) textParts.push(t);
-      }
-    });
-
-    // 6. Célula td2 com texto longo do voto renderizado
-    const rawTd2 = (td2.innerText || '').trim();
-    if (rawTd2.length > 250) {
-      textParts.push(rawTd2);
-    }
-
-    return textParts.join('\n').trim();
+    // estrutura de abas não encontrada: usa o texto visível do painel (comportamento anterior)
+    const t = (painel.innerText || '').replace(/\s+/g, ' ').trim();
+    return t.length >= 20 ? t : '';
   }
 
   function parseRow(tr) {
     // Texto VISÍVEL da célula do processo (o menu oculto não entra no innerText de elemento renderizado)
-    const td2 = tr.querySelector(':scope > td:nth-of-type(2)') || tr;
+    // v1.2.1: lê SÓ o bloco do processo (form ...:procDiv: cabeçalho, CNJ, assunto/partes). A célula inteira
+    // (td 2) passa a incluir o painel EMENTA/VOTO/RELATÓRIO depois que ele é aberto, e esse texto contaminava
+    // assunto, palavras de bloqueio e "não votante", podendo gerar votos que não estavam na confirmação.
+    const td2cel = tr.querySelector(':scope > td:nth-of-type(2)') || tr;
+    const td2 = tr.querySelector('form[id$=":procDiv"]') || td2cel;
     const visible = (td2.innerText || '').replace(/\s+/g, ' ').trim();
     const hd = parseHeader(td2);
     const norm = normalizeText(visible);
@@ -853,7 +883,7 @@
 
     // Dupla checagem no texto visível de toda a linha (caso o aviso esteja em outra coluna adjacente)
     if (!manualReason) {
-      const rowNorm = normalizeText(tr.innerText || '');
+      const rowNorm = normalizeText(Array.from(tr.children).map((c) => (c === td2cel ? (td2.innerText || '') : (c.innerText || ''))).join(' '));
       const unreleased = config.votoNaoLiberadoKeywords.find((k) => rowNorm.includes(normalizeText(k)));
       if (unreleased) {
         manualReason = `Voto não liberado pelo relator ("${unreleased}")`;
@@ -959,13 +989,13 @@
         null
       );
       if (xp && xp.singleNodeValue) return xp.singleNodeValue;
-    } catch (e) {}
+    } catch (e) { }
 
     // 3. Busca via seletor CSS específico da estrutura PJe
     const cssA = td2.querySelector('form:nth-of-type(2) table tr:nth-of-type(1) td:nth-of-type(2) a') ||
-                 td2.querySelector('form:nth-of-type(2) table td a') ||
-                 td2.querySelector('form:nth-of-type(2) a') ||
-                 td2.querySelector('form table tr td a');
+      td2.querySelector('form:nth-of-type(2) table td a') ||
+      td2.querySelector('form:nth-of-type(2) a') ||
+      td2.querySelector('form table tr td a');
     if (cssA) return cssA;
 
     // 4. Qualquer <a> que contenha o nome do Desembargador / Magistrado na célula
@@ -1001,7 +1031,7 @@
       if (typeof anchor.click === 'function') {
         anchor.click();
       }
-    } catch (e) {}
+    } catch (e) { }
     return true;
   }
 
@@ -1009,7 +1039,7 @@
   async function ensureRowExpanded(tr, maxWaitMs = 6000) {
     if (!tr) return '';
     let current = extractEmentaAndVoto(tr);
-    if (current && current.length > 50) return current;
+    if (current && current.length >= 20) return current;
 
     const anchor = findExpandAnchor(tr);
     if (!anchor) return current;
@@ -1019,7 +1049,7 @@
     // Aguarda carregar via AJAX do RichFaces (até 6s, checando a cada 200ms)
     await waitFor(() => {
       const e = extractEmentaAndVoto(tr);
-      return Boolean(e && e.length > 50);
+      return Boolean(e && e.length >= 20);
     }, maxWaitMs, 200);
 
     return extractEmentaAndVoto(tr);
@@ -1156,8 +1186,11 @@
     await sleep(600);
   }
 
-  async function applyFilterProferiVotoNao() {
-    addLog('Aplicando filtro "Situação do voto = Não"...', 'info');
+  // Filtro "Situação do voto" (Proferi voto?): 'NAO' para votar (só o que falta), 'SIM' para remover votos (só o que já foi votado).
+  async function applyFilterProferiVoto(alvo) {
+    const quer = alvo === 'SIM' ? 'sim' : 'nao';
+    const rotulo = alvo === 'SIM' ? 'Sim' : 'Não';
+    addLog(`Aplicando filtro "Situação do voto = ${rotulo}"...`, 'info');
 
     const selectEl = document.querySelector('select[id$="situacaoVotoDecoration:situacaoVoto"]') ||
       document.querySelector('select[id*="situacaoVoto"]');
@@ -1167,6 +1200,7 @@
       const opt = Array.from(selectEl.options).find((o) => {
         const v = normalizeText(o.value);
         const t = normalizeText(o.text);
+        if (quer === 'sim') return t === 'sim' || v === 'sim' || v === 's' || v === 'true';
         return t === 'nao' || v === 'nao' || v === 'n' || v === 'false';
       });
       if (opt) {
@@ -1179,7 +1213,7 @@
         filterApplied = !shown || normalizeText(shown.getAttribute('title') || shown.textContent) === normalizeText(opt.text);
         if (!filterApplied) addLog('Aviso: o valor do <select> mudou, mas o campo visual não refletiu.', 'warning');
       } else {
-        addLog('Aviso: opção "Não" não encontrada no campo. Opções: ' + Array.from(selectEl.options).map((o) => o.text).join(' | '), 'warning');
+        addLog(`Aviso: opção "${rotulo}" não encontrada no campo. Opções: ` + Array.from(selectEl.options).map((o) => o.text).join(' | '), 'warning');
       }
     } else {
       addLog('Aviso: campo "Situação do voto" não localizado.', 'warning');
@@ -1199,6 +1233,18 @@
       addLog('Aviso: botão PESQUISAR não encontrado.', 'warning');
     }
     return filterApplied;
+  }
+
+  const applyFilterProferiVotoNao = () => applyFilterProferiVoto('NAO');
+
+  // "Não votante" (texto sob o gráfico): este magistrado não vota nesse processo. Olha só os blocos do processo,
+  // sem o painel EMENTA/VOTO aberto, e é barato: serve para pular a linha antes de qualquer outro trabalho.
+  function rowIsNotVoter(tr) {
+    if (!tr) return false;
+    const td2 = tr.querySelector(':scope > td:nth-of-type(2)') || tr;
+    const forms = Array.from(td2.querySelectorAll('form')).filter((f) => !/painelVotoRelJulg$/.test(f.id || ''));
+    const txt = forms.length ? forms.map((f) => f.innerText || '').join(' ') : (td2.innerText || '');
+    return normalizeText(txt).includes('nao votante');
   }
 
   // ======================================================================
@@ -1253,6 +1299,17 @@
     updateRelatoresExportDropdown();
   }
 
+  function unregisterVotedRecord(processNum) {
+    if (!processNum) return;
+    const antes = state.votedRecords.length;
+    state.votedRecords = state.votedRecords.filter((r) => r.processNum !== processNum);
+    if (state.votedRecords.length !== antes) {
+      saveVotedRecords();
+      updateUiVotedTab();
+      updateRelatoresExportDropdown();
+    }
+  }
+
   function clearVotedRecords() {
     if (confirm('Deseja realmente limpar o histórico de processos votados gravados para relatório?')) {
       state.votedRecords = [];
@@ -1281,7 +1338,8 @@
             dataHoraFormatada: new Date().toLocaleString('pt-BR'),
             data: new Date().toLocaleDateString('pt-BR'),
             hora: new Date().toLocaleTimeString('pt-BR'),
-            pagina: currentPageNumber() || 1
+            pagina: currentPageNumber() || 1,
+            criterio: 'Não registrado (voto não feito por esta extensão)'
           });
         }
       });
@@ -1341,21 +1399,61 @@
 
   // Confirmação humana antes de cada página de votos
   let planResolver = null;
-  function askConfirm(plano, pagina) {
+  function askConfirm(plano, pagina, acao) {
     const resumo = {};
     plano.forEach((p) => { const k = p.header || p.relatorName; resumo[k] = (resumo[k] || 0) + 1; });
     const plan = {
+      acao: acao || 'VOTAR',
       pagina,
       total: plano.length,
       grupos: Object.entries(resumo).map(([nome, n]) => ({ nome, n })),
-      processos: plano.slice(0, 40).map((p) => p.processNum)
+      processos: plano.slice(0, 40).map((p) => p.processNum),
+      itens: plano.map((p) => {
+        const c = classify(p);
+        const hit = c.hit || null;
+        const matchedTerms = getMatchedTerms(hit, p);
+        const criterioDesc = describeCriterio(hit, p);
+        let criterioShort = 'Geral';
+        if (hit) {
+          if (hit.ementa) criterioShort = 'Ementa: ' + String(hit.ementa).slice(0, 16);
+          else if (hit.assunto) criterioShort = 'Assunto: ' + String(hit.assunto).slice(0, 16);
+          else if (hit.tipoVoto && !String(hit.tipoVoto).startsWith('QUALQUER')) criterioShort = String(hit.tipoVoto);
+          else if (hit.orgao && !String(hit.orgao).startsWith('QUALQUER')) criterioShort = String(hit.orgao).slice(0, 18);
+        }
+        return {
+          pid: p.pid,
+          processNum: p.processNum,
+          relatorName: p.relatorName || p.magistrado || 'Não identificado',
+          header: p.header || p.orgaoJulgador || p.orgaoName || '',
+          tipoVotoRelator: p.tipoVotoRelator || 'Acompanha o relator',
+          assunto: p.assunto || '',
+          ementa: p.ementa || '',
+          criterioDesc: criterioDesc,
+          criterioShort: criterioShort,
+          matchedTerms: matchedTerms,
+          checked: true
+        };
+      })
     };
+    state.activePlan = plan;
     return new Promise((resolve) => {
       let t = null;
-      const done = (v) => { if (planResolver === done) planResolver = null; clearTimeout(t); resolve(v); };
+      const done = (v) => {
+        state.activePlan = null;
+        if (planResolver === done) planResolver = null;
+        clearTimeout(t);
+        destroyStickyNotePopover();
+        hideConfirmUi();
+        resolve(v);
+      };
       t = setTimeout(() => done(false), 5 * 60 * 1000); // sem resposta em 5 min = cancela
       planResolver = done;
-      if (IS_TOP) showConfirmUi(plan); else toTop({ kind: 'PLAN', plan });
+      if (IS_TOP) {
+        showConfirmUi(plan);
+        broadcastConfirmPlan(plan);
+      } else {
+        toTop({ kind: 'PLAN', plan });
+      }
     });
   }
 
@@ -1375,6 +1473,7 @@
     let falhasSeguidas = 0;
     // pids já contados (votados/pulados/já votados): evita contar e logar 2x nas repassadas
     const contados = new Set();
+    const naoVotantesContados = new Set();
     const MAX_PASSADAS = 3;
 
     try {
@@ -1394,9 +1493,20 @@
         }
 
         for (let pagina = 1; pagina <= config.maxPaginas && !state.shouldStop; pagina++) {
-          const pids = rowsEl().map(pidOf).filter(Boolean);
-          addLog(`Página ${pagina}: ${pids.length} processo(s).`, 'info');
+          const todasLinhas = rowsEl();
+          const linhasVotante = todasLinhas.filter((tr) => !rowIsNotVoter(tr));
+          const pids = linhasVotante.map(pidOf).filter(Boolean);
+          const naoVotantes = todasLinhas.length - linhasVotante.length;
+          if (naoVotantes > 0) {
+            todasLinhas.filter(rowIsNotVoter).forEach((tr) => {
+              const k = pidOf(tr);
+              if (k && !naoVotantesContados.has(k)) { naoVotantesContados.add(k); state.counters.skippedRelator++; }
+            });
+            syncCounters();
+          }
+          addLog(`Página ${pagina}: ${pids.length} processo(s)` + (naoVotantes ? ` (${naoVotantes} "Não votante" ignorado(s))` : '') + '.', 'info');
 
+          let planPids = null; // v1.2.1: com confirmação, só vota o que estava na lista confirmada
           if (config.confirmarAntes) {
             const plano = [];
             for (const pid of pids) {
@@ -1405,13 +1515,46 @@
               if (!r) continue;
               let d = parseRow(r);
               d = await resolveRowDetailsWithEmenta(r, d);
-              if (!classify(d).skip) plano.push(d);
+              if (!classify(d).skip) {
+                // Garante que a ementa seja apresentada para TODOS os processos identificados para votação
+                if (!d.ementa || d.ementa.length < 20) {
+                  const trAtual = findRowByPid(d.pid) || r;
+                  try {
+                    addLog(`Carregando ementa de ${d.processNum} para conferência...`, 'info', d.processNum);
+                    const ementaText = await ensureRowExpanded(trAtual, 4500);
+                    const trDepois = findRowByPid(d.pid) || trAtual;
+                    d.ementa = ementaText || extractEmentaAndVoto(trDepois) || '';
+                    if (!state.ementaCache) state.ementaCache = new Map();
+                    state.ementaCache.set(d.pid, d.ementa);
+                  } catch (e) {
+                    warn('Erro ao carregar ementa para plano de votação:', e);
+                  }
+                }
+                plano.push(d);
+              }
             }
             if (plano.length) {
               addLog(`Página ${pagina}: ${plano.length} voto(s) aguardando a sua confirmação no painel.`, 'warning');
               playBeep('warning');
               const ok = await askConfirm(plano, pagina);
-              if (!ok) { addLog('Votação cancelada na confirmação (ou sem resposta em 5 min).', 'warning'); state.shouldStop = true; break; }
+              if (!ok) {
+                addLog('Votação cancelada na confirmação (ou sem resposta em 5 min).', 'warning');
+                state.shouldStop = true;
+                break;
+              }
+              if (Array.isArray(ok)) {
+                planPids = new Set(ok);
+              } else if (ok && ok.selectedPids) {
+                planPids = new Set(ok.selectedPids);
+              } else {
+                planPids = new Set(plano.map((p) => p.pid));
+              }
+              if (planPids.size === 0) {
+                addLog(`Nenhum processo foi selecionado para votar na página ${pagina}.`, 'warning');
+                break;
+              }
+            } else {
+              planPids = new Set();
             }
           }
 
@@ -1443,7 +1586,11 @@
               continue;
             }
 
-            // Elegível
+            // Elegível, mas só se estava na lista confirmada pelo usuário
+            if (planPids && !planPids.has(pid)) {
+              addLog(`Processo ${det.processNum}: não estava na lista confirmada; pulado por segurança.`, 'warning', det.processNum, det.relatorName);
+              continue;
+            }
             if (config.autoScroll) tr.scrollIntoView({ behavior: 'smooth', block: 'center' });
             markRow(tr, 'processing');
             const ruleDesc = c.hit.orgao || c.hit.tipoVoto || 'Critério';
@@ -1480,7 +1627,8 @@
                 dataHoraFormatada: new Date().toLocaleString('pt-BR'),
                 data: new Date().toLocaleDateString('pt-BR'),
                 hora: new Date().toLocaleTimeString('pt-BR'),
-                pagina: currentPageNumber() || 1
+                pagina: currentPageNumber() || 1,
+                criterio: describeCriterio(c.hit, det)
               };
               if (IS_TOP) {
                 registerVotedRecord(voteRecord);
@@ -1551,10 +1699,219 @@
         else toTop({ kind: 'SOUND', sound: 'victory' });
       }
     } catch (err) {
-      console.error('[PJe Voto Auto] Erro:', err);
+      console.error('[Assistente Sessão Virtual] Erro:', err);
       addLog(`Erro inesperado: ${err.message}`, 'error');
       playBeep('error');
     } finally {
+      state.isRunning = false;
+      state.isPaused = false;
+      syncStatus('idle');
+    }
+  }
+
+  // ======================================================================
+  // REMOVER VOTOS (para testar a extensão)
+  // ======================================================================
+  // O item "Remover voto" do menu ⋮ chama confirm("Esta operação apagará o documento já preparado. Deseja
+  // continuar?") no PJe. A confirmação REAL fica no painel da extensão (lista dos processos). O confirm nativo é
+  // aceito só enquanto cada clique de remoção é disparado, e só para essa mensagem; qualquer outro confirm segue nativo.
+  const CONFIRM_REMOVER_SRC = 'apagar[aá]\\s+o\\s+documento\\s+j[aá]\\s+preparado';
+
+  function injectMainWorld(code) {
+    const sc = document.createElement('script');
+    sc.textContent = code;
+    (document.head || document.documentElement).appendChild(sc);
+    sc.remove();
+  }
+
+  function installConfirmBypass() {
+    document.documentElement.removeAttribute('data-pje-voto-confirm');
+    injectMainWorld(`(function(){try{
+      if(!window.__pjeVotoConfirmOrig){window.__pjeVotoConfirmOrig=window.confirm;}
+      window.confirm=function(m){ if(/${CONFIRM_REMOVER_SRC}/i.test(String(m))) return true; return window.__pjeVotoConfirmOrig.apply(window,arguments); };
+      document.documentElement.setAttribute('data-pje-voto-confirm','1');
+    }catch(e){}})();`);
+    return document.documentElement.getAttribute('data-pje-voto-confirm') === '1';
+  }
+
+  function removeConfirmBypass() {
+    try {
+      injectMainWorld(`(function(){try{ if(window.__pjeVotoConfirmOrig){window.confirm=window.__pjeVotoConfirmOrig;delete window.__pjeVotoConfirmOrig;} document.documentElement.removeAttribute('data-pje-voto-confirm'); }catch(e){} })();`);
+    } catch (e) { /* ignora */ }
+  }
+
+  // O onclick do item "Remover voto" traz `if(false) if(!confirm(...)) return false;` quando o PJe NÃO exige confirmação
+  // (nenhum documento preparado). Armado = existe confirm( sem esse `if(false)` na frente.
+  function confirmArmado(item) {
+    const el = item && (item.closest('.rich-menu-item') || item.parentElement);
+    const oc = (el && el.getAttribute('onclick')) || '';
+    if (!/confirm\(/.test(oc)) return false;
+    return !/if\(\s*false\s*\)\s*if\(\s*!\s*confirm\(/.test(oc);
+  }
+
+  // Texto do SEU voto na linha (span.text-into visível, fora do menu). '' se não achar.
+  function ownVoteLabel(tr) {
+    const el = Array.from(tr.querySelectorAll('span.text-into')).find((e) => !e.closest('.rich-menu-list-bg, .rich-ddmenu-list, .rich-menu-group'));
+    return el ? normalizeText(el.textContent) : '';
+  }
+
+  // Avança para a próxima página do paginador. Retorna true se a tabela mudou.
+  async function advanceToNextPage(paginaFallback) {
+    const atual = currentPageNumber() || paginaFallback;
+    const next = findNextPageCell(atual);
+    if (!next) return false;
+    const primeiroCnj = cnjOf(rowsEl()[0]);
+    addLog(`Avançando para a página ${atual + 1}...`, 'info');
+    realClick(next);
+    await waitFor(() => {
+      const pg = currentPageNumber();
+      if (pg && pg > atual) return true;
+      const r = rowsEl();
+      return r.length && cnjOf(r[0]) !== primeiroCnj;
+    }, 15000, 250);
+    const pg2 = currentPageNumber();
+    const r2 = rowsEl();
+    const mudou = (pg2 && pg2 > atual) || (r2.length && cnjOf(r2[0]) !== primeiroCnj);
+    if (mudou) await sleep(800);
+    return !!mudou;
+  }
+
+  async function startRemoveVotes(incluirTodos) {
+    if (state.isRunning) return;
+    await loadConfig();
+
+    state.isRunning = true;
+    state.isPaused = false;
+    state.shouldStop = false;
+    syncStatus('running');
+
+    let bypassAtivo = false;
+    try {
+      const MAX_PASSADAS_REMOCAO = 5;      // com mais de 50 votados, repete a pesquisa até acabar
+      let totalRemovidos = 0;
+      const jaTentados = new Set();        // pids já removidos/tentados: evita laço se a linha voltar
+      // Melhor esforço: aceitar o confirm nativo só se a página permitir injetar script. Se não permitir (CSP), segue
+      // sem isso: nas linhas em que o PJe NÃO arma o confirm (onclick com if(false)) ele nem aparece; nas que armam,
+      // a remoção é interrompida (veja confirmArmado abaixo) em vez de travar a página.
+      for (let passada = 1; passada <= MAX_PASSADAS_REMOCAO && !state.shouldStop; passada++) {
+        // Para ganhar tempo: filtra "Situação do voto = Sim" (só o que já foi votado) e pesquisa
+        await applyFilterProferiVoto('SIM');
+        await waitFor(() => rowsEl().length, 8000);
+
+        let removidosPassada = 0;
+        let encerrar = false;
+        for (let pagina = currentPageNumber() || 1; !state.shouldStop; pagina++) {
+          const rows = rowsEl();
+          if (!rows.length) {
+            addLog(passada === 1 ? 'Remover votos: nenhum processo com voto seu na lista (filtro "Sim").' : 'Remover votos: não sobrou nenhum voto na lista.', passada === 1 ? 'info' : 'success');
+            encerrar = true;
+            break;
+          }
+
+          const registrados = new Set(state.votedRecords.map((r) => r.processNum));
+          const plano = [];
+          let outroTipo = 0;
+          let foraHistorico = 0;
+          for (const tr of rows) {
+            if (rowIsNotVoter(tr)) continue; // "Não votante": nunca tem voto seu
+            if (!hasMenu(tr, 'Remover voto')) continue;
+            const det = parseRow(tr);
+            if (jaTentados.has(det.pid)) continue;
+            const tipo = ownVoteLabel(tr);
+            if (tipo !== 'acompanha o relator') {
+              outroTipo++;
+              addLog(`Processo ${det.processNum}: o seu voto é "${tipo || 'não identificado'}", não "Acompanha o relator"; mantido.`, 'warning', det.processNum, det.relatorName);
+              continue;
+            }
+            if (!incluirTodos && !registrados.has(det.processNum)) { foraHistorico++; continue; }
+            plano.push({ pid: det.pid, processNum: det.processNum, relatorName: det.relatorName, header: det.header });
+          }
+
+          addLog(`Remover votos (rodada ${passada}, página ${pagina}): ${plano.length} para remover | ${outroTipo} com outro tipo de voto (mantidos) | ${foraHistorico} fora do histórico da extensão (mantidos).`, 'info');
+          if (!plano.length) {
+            addLog(`Página ${pagina}: nada para remover.`, 'info');
+            if (!(await advanceToNextPage(pagina))) break;
+            continue;
+          }
+
+          const maxRem = Math.min(plano.length, config.maxVotos || 200);
+          const alvo = plano.slice(0, maxRem);
+          if (plano.length > maxRem) addLog(`Limite de ${maxRem} remoções por rodada; o restante fica para a próxima.`, 'warning');
+
+          playBeep('warning');
+          const ok = await askConfirm(alvo, pagina, 'REMOVER');
+          if (!ok) { addLog('Remoção cancelada na confirmação (ou sem resposta em 5 min). Nada foi removido nesta página.', 'warning'); encerrar = true; break; }
+
+          if (!bypassAtivo) {
+            bypassAtivo = installConfirmBypass();
+            if (!bypassAtivo) addLog('Aviso: a página bloqueia a injeção de script; vou seguir sem aceitar confirmação nativa (só remove linhas em que o PJe não pede confirmação).', 'info');
+          }
+
+          let removidosRodada = 0;
+          let falhas = 0;
+          let parou = false;
+          for (const p of alvo) {
+            if (!(await gate())) { addLog('Operação interrompida (Parar/Esc).', 'warning'); parou = true; break; }
+            jaTentados.add(p.pid);
+            const tr = findRowByPid(p.pid);
+            if (!tr) { addLog(`Processo ${p.processNum} não está mais na tabela; ignorado.`, 'warning'); continue; }
+            // revalida no momento do clique
+            const item = menuItems(tr).find((s2) => normalizeText(s2.textContent) === 'remover voto');
+            if (!item || ownVoteLabel(tr) !== 'acompanha o relator') {
+              addLog(`Processo ${p.processNum}: a linha mudou (sem "Remover voto" ou voto diferente); ignorado.`, 'warning', p.processNum, p.relatorName);
+              continue;
+            }
+            if (!bypassAtivo && confirmArmado(item)) {
+              addLog(`Processo ${p.processNum}: o PJe pede confirmação nativa para remover (há documento preparado) e a página não deixa a extensão aceitá-la. Parando; remova este pelo menu ⋮.`, 'error', p.processNum, p.relatorName);
+              playBeep('error');
+              parou = true;
+              break;
+            }
+
+            addLog(`Removendo voto: ${p.processNum}...`, 'info', p.processNum, p.relatorName);
+            await sleep(getHesitationMs());
+            realClick(item);
+
+            const removido = await waitFor(() => {
+              const r = findRowByPid(p.pid);
+              return !r || !hasMenu(r, 'Remover voto');
+            }, 12000, 250);
+
+            if (removido) {
+              falhas = 0;
+              removidosRodada++;
+              removidosPassada++;
+              totalRemovidos++;
+              addLog(`✓ Voto removido: ${p.processNum}`, 'success', p.processNum, p.relatorName);
+              playBeep('success');
+              if (IS_TOP) unregisterVotedRecord(p.processNum);
+              else toTop({ kind: 'VOTE_REMOVED', processNum: p.processNum });
+              await sleep(getVoteDelayMs());
+            } else {
+              falhas++;
+              addLog(`Processo ${p.processNum}: o voto NÃO foi removido (a linha ainda tem "Remover voto").`, 'warning', p.processNum, p.relatorName);
+              playBeep('warning');
+              if (falhas >= 3) {
+                addLog('3 falhas seguidas: parando por segurança.', 'error');
+                playBeep('error');
+                parou = true;
+                break;
+              }
+            }
+            await sleep(300);
+          }
+          if (parou || state.shouldStop) { encerrar = true; break; }
+          if (!(await advanceToNextPage(pagina))) { addLog(`Sem próxima página após a ${pagina}.`, 'info'); break; }
+        } // fim do laço de páginas
+        if (encerrar || state.shouldStop || removidosPassada === 0) break;
+      }
+      addLog(`Remoção finalizada: ${totalRemovidos} voto(s) removido(s).`, 'success');
+    } catch (err) {
+      console.error('[Assistente Sessão Virtual] Erro ao remover votos:', err);
+      addLog(`Erro inesperado: ${err.message}`, 'error');
+      playBeep('error');
+    } finally {
+      if (bypassAtivo) removeConfirmBypass();
       state.isRunning = false;
       state.isPaused = false;
       syncStatus('idle');
@@ -1604,6 +1961,7 @@
 
   // Esc = parada de emergência (em qualquer frame)
   // Alt + V = alternar / reabrir painel no frame principal
+  // Alt + J = abrir em janela separada (arrastar para outro monitor)
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       if (IS_TOP) sendCmd('STOP'); else stopAutomation();
@@ -1611,7 +1969,48 @@
     if (IS_TOP && e.altKey && (e.key === 'v' || e.key === 'V')) {
       togglePanel();
     }
+    if (IS_TOP && e.altKey && (e.key === 'j' || e.key === 'J')) {
+      e.preventDefault();
+      openDetachedWindow();
+    }
   }, true);
+
+  function openDetachedWindow() {
+    if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
+      chrome.runtime.sendMessage({ action: 'OPEN_DETACHED_WINDOW' }, (res) => {
+        if (!chrome.runtime.lastError) {
+          addLog('Assistente aberto em janela separada. Você pode arrastá-la para outro monitor!', 'info');
+          // Recolhe para pílula flutuante na aba do PJe para desobstruir a visualização do processo
+          minimizePanel();
+        }
+      });
+    }
+  }
+
+  function getFullPjeState() {
+    return {
+      status: state.status,
+      counters: state.counters,
+      logs: state.logs.slice(0, 50),
+      votedRecords: state.votedRecords.slice(0, 50),
+      rules: config.votingRules || [],
+      soundAlerts: config.soundAlerts,
+      speedProfile: config.speedProfile,
+      currentPlan: state.activePlan || null,
+      hasSession: true
+    };
+  }
+
+  function broadcastStateToExternalWindows() {
+    if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
+      try {
+        chrome.runtime.sendMessage({
+          action: 'PJE_STATE_CHANGE',
+          data: getFullPjeState()
+        }).catch(() => { /* Sem receptor ativo no momento */ });
+      } catch (e) { }
+    }
+  }
 
   if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage) {
     chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -1628,6 +2027,45 @@
         } else if (msg.action === 'TOGGLE_PANEL') {
           togglePanel();
           if (sendResponse) sendResponse({ status: 'ok' });
+        } else if (msg.action === 'OPEN_DETACHED_WINDOW') {
+          openDetachedWindow();
+          if (sendResponse) sendResponse({ status: 'ok' });
+        } else if (msg.action === 'GET_PJE_STATE') {
+          if (sendResponse) sendResponse({ status: 'ok', data: getFullPjeState() });
+        } else if (msg.action === 'ACTION_FROM_DETACHED') {
+          const cmd = msg.name;
+          if (cmd === 'START') {
+            updateUiStatus('running');
+            sendCmd('START');
+          } else if (cmd === 'PAUSE') {
+            sendCmd('PAUSE');
+          } else if (cmd === 'STOP') {
+            sendCmd('STOP');
+          } else if (cmd === 'FILTER_ONLY') {
+            updateUiStatus('running');
+            sendCmd('FILTER_ONLY');
+          } else if (cmd === 'REMOVE_VOTES') {
+            updateUiStatus('running');
+            sendCmd('REMOVE_VOTES');
+          } else if (cmd === 'REMOVE_ALL_VOTES') {
+            updateUiStatus('running');
+            sendCmd('REMOVE_ALL_VOTES');
+          } else if (cmd === 'CONFIRM') {
+            hideConfirmUi();
+            sendCmd('CONFIRM', msg.selectedPids || (msg.data && msg.data.selectedPids));
+          } else if (cmd === 'CANCEL') {
+            hideConfirmUi();
+            sendCmd('CANCEL');
+          } else if (cmd === 'INSPECT_PROCESS') {
+            inspectAndScrollToProcess(msg.pid || (msg.data && msg.data.pid));
+          } else if (cmd === 'EXPORT_EXCEL') {
+            exportExcelReport();
+          } else if (cmd === 'EXPORT_CSV') {
+            exportCsvReport();
+          } else if (cmd === 'CLEAR_VOTES') {
+            clearVotedRecords();
+          }
+          if (sendResponse) sendResponse({ status: 'ok', cmd });
         }
       }
     });
@@ -1697,7 +2135,7 @@
     minibar.classList.add('pje-visible');
     minibar.setAttribute('data-visible', 'true');
     minibar.style.setProperty('display', 'inline-flex', 'important');
-    try { sessionStorage.setItem('pje_panel_state', 'minimized'); } catch (e) {}
+    try { sessionStorage.setItem('pje_panel_state', 'minimized'); } catch (e) { }
   }
 
   function restorePanel() {
@@ -1713,7 +2151,7 @@
     minibar.classList.remove('pje-visible');
     minibar.removeAttribute('data-visible');
     minibar.style.setProperty('display', 'none', 'important');
-    try { sessionStorage.setItem('pje_panel_state', 'expanded'); } catch (e) {}
+    try { sessionStorage.setItem('pje_panel_state', 'expanded'); } catch (e) { }
 
     // Garante que o painel caiba na tela horizontalmente se a janela foi redimensionada
     if (root.style.left && root.style.left !== 'auto') {
@@ -1730,7 +2168,7 @@
     const root = document.getElementById('pje-voto-root');
     if (!root) return;
     root.style.display = 'none';
-    try { sessionStorage.setItem('pje_panel_state', 'closed'); } catch (e) {}
+    try { sessionStorage.setItem('pje_panel_state', 'closed'); } catch (e) { }
     addLog('Painel fechado. Pressione Alt+V ou abra o menu da extensão para reabrir.', 'info');
   }
 
@@ -1774,9 +2212,10 @@
         <div class="pje-card-header" id="pje-drag-handle" title="Arraste para mover o painel ou dê duplo clique para expandir altura total">
           <div class="pje-header-title">
             <span class="pje-header-icon">⚖️</span>
-            <span>PJe Voto Auto <small style="font-size:10px; color:#38bdf8; font-weight:normal;">v${VERSION} TJBA</small></span>
+            <span>Assistente de Sessão Virtual <small style="font-size:10px; color:#38bdf8; font-weight:normal;">v${VERSION} TJBA</small></span>
           </div>
           <div class="pje-header-actions">
+            <button class="pje-btn-icon" id="pje-btn-detach" title="Abrir em Janela Separada (Arrastar para outro monitor - Alt+J)">↗️</button>
             <button class="pje-btn-icon" id="pje-btn-sound" title="Alternar som / música">🔊</button>
             <button class="pje-btn-icon" id="pje-btn-expand-height" title="Expandir/Restaurar Altura Total">⤢</button>
             <button class="pje-btn-icon" id="pje-btn-minimize" title="Minimizar para pílula">─</button>
@@ -1827,6 +2266,15 @@
               <button class="pje-btn pje-btn-pause" id="pje-btn-pause" style="flex:1;" disabled>⏸ Pausar</button>
               <button class="pje-btn pje-btn-stop" id="pje-btn-stop" style="flex:1;" disabled>⏹ Parar (Esc)</button>
             </div>
+            <div style="margin-top:10px; padding-top:8px; border-top:1px dashed rgba(148,163,184,.35);">
+              <button class="pje-btn pje-btn-stop" id="pje-btn-remove-votes" style="width:100%; font-size:12px; padding:8px;" title="Remove o seu voto 'Acompanha o relator' das linhas da tabela atual (pede confirmação). Para testar a extensão.">
+                🧹 Remover meus votos (teste)
+              </button>
+              <label style="display:flex; gap:6px; align-items:flex-start; margin-top:6px; font-size:11px; opacity:.85; cursor:pointer;">
+                <input type="checkbox" id="pje-chk-remove-all" style="margin-top:2px;">
+                <span>Incluir votos que NÃO estão no histórico da extensão (por padrão só remove os que ela registrou)</span>
+              </label>
+            </div>
           </div>
 
           <div class="pje-mini-log-box">
@@ -1841,7 +2289,7 @@
         <div class="pje-tab-content" id="tab-criterios" style="display: none;">
           <div class="pje-criterios-header-bar">
             <div class="pje-criterios-main-title">🎯 Regras de Acompanhamento de Voto</div>
-            <div class="pje-criterios-subtitle">O robô votará "Acompanha o relator" quando o processo atender a qualquer critério ativo abaixo.</div>
+            <div class="pje-criterios-subtitle">O assistente votará "Acompanha o relator" quando o processo atender a qualquer critério ativo abaixo.</div>
           </div>
 
           <button type="button" class="pje-btn-open-add-rule" id="pje-btn-show-add-drawer">
@@ -1966,7 +2414,8 @@
       </div>
       <div class="pje-minibar" id="pje-minibar" title="Clique para expandir o painel">
         <span class="pje-status-dot idle" id="pje-mini-dot"></span>
-        <span class="pje-minibar-text" id="pje-mini-text">⚖️ PJe Voto: Pronto</span>
+        <span class="pje-minibar-text" id="pje-mini-text">⚖️ Assistente: Pronto</span>
+        <button class="pje-minibar-detach" id="pje-mini-detach" title="Abrir em Janela Separada (Outro monitor - Alt+J)">↗️</button>
         <button class="pje-minibar-close" id="pje-mini-close" title="Ocultar painel (Alt+V para reabrir)">✕</button>
       </div>
     `;
@@ -1977,20 +2426,15 @@
     updateSoundButtonUi();
     updateSpeedSelectorUi();
 
-    // Estado inicial inteligente:
-    // Na tela de sessão (sessao.seam), expande pronto para votação.
-    // Fora dela (ex.: dev.seam / dashboard), inicia MINIMIZADO como pílula para não obstruir.
-    const isSessionUrl = /sessao/i.test(location.href) || /sessao\.seam/i.test(location.pathname);
+    // Estado inicial:
+    // Inicia sempre como pílula flutuante (minibar) discreta, tanto na tela de sessão quanto fora dela,
+    // permanecendo flutuante até o usuário clicar nela para expandir (ou usar Alt+V).
     let savedState = null;
-    try { savedState = sessionStorage.getItem('pje_panel_state'); } catch (e) {}
+    try { savedState = sessionStorage.getItem('pje_panel_state'); } catch (e) { }
 
     if (savedState === 'closed') {
       root.style.display = 'none';
-    } else if (savedState === 'minimized') {
-      minimizePanel();
-    } else if (savedState === 'expanded' && isSessionUrl) {
-      restorePanel();
-    } else if (isSessionUrl) {
+    } else if (savedState === 'expanded') {
       restorePanel();
     } else {
       minimizePanel();
@@ -2055,6 +2499,10 @@
     $('pje-btn-start-session').addEventListener('click', () => { updateUiStatus('running'); sendCmd('START'); });
     $('pje-btn-pause').addEventListener('click', () => sendCmd('PAUSE'));
     $('pje-btn-stop').addEventListener('click', () => sendCmd('STOP'));
+    $('pje-btn-remove-votes')?.addEventListener('click', () => {
+      updateUiStatus('running');
+      sendCmd($('pje-chk-remove-all') && $('pje-chk-remove-all').checked ? 'REMOVE_ALL_VOTES' : 'REMOVE_VOTES');
+    });
     $('pje-btn-export-excel-footer')?.addEventListener('click', () => exportExcelReport());
     $('pje-btn-export-excel-tab')?.addEventListener('click', () => exportExcelReport());
     $('pje-btn-export-csv-tab')?.addEventListener('click', exportCsvReport);
@@ -2081,6 +2529,16 @@
       addLog(`Sinais sonoros e música: ${config.soundAlerts ? 'ATIVADOS 🔊' : 'DESATIVADOS 🔇'}.`, 'info');
     });
 
+    $('pje-btn-detach')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openDetachedWindow();
+    });
+
+    $('pje-mini-detach')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openDetachedWindow();
+    });
+
     $('pje-btn-minimize')?.addEventListener('click', (e) => {
       e.stopPropagation();
       minimizePanel();
@@ -2090,7 +2548,7 @@
       closePanel();
     });
     minibar?.addEventListener('click', (e) => {
-      if (e.target && e.target.id === 'pje-mini-close') return;
+      if (e.target && (e.target.id === 'pje-mini-close' || e.target.id === 'pje-mini-detach')) return;
       restorePanel();
     });
     $('pje-mini-close')?.addEventListener('click', (e) => {
@@ -2127,7 +2585,7 @@
       if (tabCrit) tabCrit.scrollTop = 0;
     }
 
-    openDrawerForEdit = function(rule) {
+    openDrawerForEdit = function (rule) {
       if (!rule) return;
       openDrawer(true);
       const editingIdInput = $('pje-rule-editing-id');
@@ -2357,6 +2815,7 @@
       const tag = document.createElement('span');
       tag.className = 'pje-voted-tag';
       tag.textContent = rec.voto || 'Acompanha o relator';
+      tag.title = rec.criterio ? `Critério: ${rec.criterio}` : '';
       bottomRow.appendChild(rel);
       bottomRow.appendChild(tag);
 
@@ -2506,7 +2965,7 @@
       <table style="border-collapse:collapse; width:100%; font-family:Calibri,Arial,sans-serif;">
         <thead>
           <tr>
-            <th colspan="7" style="background-color:#1e293b; color:#f8fafc; font-size:12pt; text-align:left; padding:8px; border:1px solid #334155;">
+            <th colspan="8" style="background-color:#1e293b; color:#f8fafc; font-size:12pt; text-align:left; padding:8px; border:1px solid #334155;">
               📑 DETALHAMENTO DOS PROCESSOS VOTADOS
             </th>
           </tr>
@@ -2518,6 +2977,7 @@
             <th style="border:1px solid #0369a1; padding:6px 10px; width:110px; text-align:center;">Data que Votou</th>
             <th style="border:1px solid #0369a1; padding:6px 10px; width:90px; text-align:center;">Hora</th>
             <th style="border:1px solid #0369a1; padding:6px 10px; width:180px; text-align:center;">Voto Proferido</th>
+            <th style="border:1px solid #0369a1; padding:6px 10px; width:360px; text-align:left;">Critério Utilizado para Votar</th>
           </tr>
         </thead>
         <tbody>
@@ -2529,7 +2989,7 @@
 
       detalhesHtml += `
         <tr style="background-color:#e0f2fe;">
-          <td colspan="7" style="border:1px solid #bae6fd; padding:8px 10px; font-weight:bold; color:#0369a1; font-size:11.5pt;">
+          <td colspan="8" style="border:1px solid #bae6fd; padding:8px 10px; font-weight:bold; color:#0369a1; font-size:11.5pt;">
             ⚖️ Desembargador(a): ${escapeXml(nomeRel)} <span style="font-weight:normal; font-size:10pt; color:#0c4a6e;">(${procs.length} ${procs.length === 1 ? 'processo' : 'processos'})</span>
           </td>
         </tr>
@@ -2546,6 +3006,7 @@
             <td style="border:1px solid #cbd5e1; padding:6px 10px; text-align:center; mso-number-format:'dd\\/mm\\/yyyy';">${escapeXml(p.data)}</td>
             <td style="border:1px solid #cbd5e1; padding:6px 10px; text-align:center; mso-number-format:'hh\\:mm\\:ss';">${escapeXml(p.hora)}</td>
             <td style="border:1px solid #cbd5e1; padding:6px 10px; text-align:center; background-color:#dcfce7; color:#166534; font-weight:bold;">${escapeXml(p.voto)}</td>
+            <td style="border:1px solid #cbd5e1; padding:6px 10px; color:#334155; text-align:left; mso-number-format:'\\@';">${escapeXml(p.criterio || 'Não registrado (voto anterior à v1.5.0)')}</td>
           </tr>
         `;
       });
@@ -2631,7 +3092,7 @@
     let filename = '';
 
     if (records.length > 0) {
-      const headers = ['#', 'Processo CNJ', 'Nome do Desembargador(a)', 'Órgão Julgador', 'Data do Voto', 'Hora do Voto', 'Voto Proferido', 'Status'];
+      const headers = ['#', 'Processo CNJ', 'Nome do Desembargador(a)', 'Órgão Julgador', 'Data do Voto', 'Hora do Voto', 'Voto Proferido', 'Critério Utilizado', 'Status'];
       const rows = records.map((r, i) => [
         i + 1,
         r.processNum || '-',
@@ -2640,6 +3101,7 @@
         r.data || '-',
         r.hora || '-',
         r.voto || 'Acompanha o relator',
+        r.criterio || 'Não registrado (voto anterior à v1.5.0)',
         'Registrado no PJe'
       ].map(cell));
       csv = '\uFEFF' + [headers.join(';'), ...rows.map((r) => r.join(';'))].join('\r\n');
@@ -2665,9 +3127,122 @@
     addLog(`✓ Relatório CSV exportado: ${filename}`, 'success');
   }
 
+  let currentStickyEl = null;
+  let stickyCloseTimeout = null;
+
+  function destroyStickyNotePopover() {
+    if (stickyCloseTimeout) {
+      clearTimeout(stickyCloseTimeout);
+      stickyCloseTimeout = null;
+    }
+    if (currentStickyEl) {
+      try { currentStickyEl.remove(); } catch (e) { }
+      currentStickyEl = null;
+    }
+  }
+
+  function showStickyNotePopover(item, targetEl) {
+    destroyStickyNotePopover();
+    if (!item || !targetEl) return;
+
+    const pop = document.createElement('div');
+    pop.className = 'pje-sticky-note-popover';
+    pop.id = 'pje-active-sticky-popover';
+
+    const matchedTerms = item.matchedTerms || [];
+    const safeEmenta = item.ementa
+      ? highlightTermsInText(item.ementa, matchedTerms)
+      : '<span style="color:#cbd5e1; font-style:italic;">Ementa não localizada ou não disponibilizada pelo relator no PJe.</span>';
+
+    pop.innerHTML = `
+      <div class="pje-sticky-note-header">
+        <div style="display:flex; align-items:center; gap:6px; min-width:0;">
+          <span style="font-size:14px; flex-shrink:0;">📌</span>
+          <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:700;">Ementa: ${escapeXml(item.processNum)}</span>
+        </div>
+        <div class="pje-sticky-header-actions">
+          <button type="button" class="pje-sticky-btn" title="Nota Adesiva">+</button>
+          <button type="button" class="pje-sticky-btn" title="Opções">···</button>
+          <button type="button" class="pje-sticky-btn pje-sticky-btn-close" id="pje-sticky-close-btn" title="Fechar (Esc)">✕</button>
+        </div>
+      </div>
+      <div class="pje-sticky-note-body pje-sticky-pure-ementa">
+        <div class="pje-sticky-ementa-box">
+          ${safeEmenta}
+        </div>
+        <div class="pje-sticky-footer-hint">
+          <span>💡</span>
+          <span>Clique no processo para focar e rolar até ele no PJe</span>
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(pop);
+    currentStickyEl = pop;
+
+    const rect = targetEl.getBoundingClientRect();
+    const popWidth = 440;
+    const popHeight = Math.min(460, pop.offsetHeight || 380);
+
+    let left = rect.left - popWidth - 12;
+    if (left < 10) left = rect.right + 12;
+    if (left + popWidth > window.innerWidth - 10) left = Math.max(10, window.innerWidth - popWidth - 16);
+
+    let top = rect.top - 16;
+    if (top + popHeight > window.innerHeight - 10) top = Math.max(10, window.innerHeight - popHeight - 16);
+    if (top < 10) top = 10;
+
+    pop.style.left = `${Math.round(left)}px`;
+    pop.style.top = `${Math.round(top)}px`;
+
+    pop.addEventListener('mouseenter', () => {
+      if (stickyCloseTimeout) { clearTimeout(stickyCloseTimeout); stickyCloseTimeout = null; }
+    });
+    pop.addEventListener('mouseleave', () => {
+      stickyCloseTimeout = setTimeout(destroyStickyNotePopover, 250);
+    });
+    pop.querySelector('#pje-sticky-close-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      destroyStickyNotePopover();
+    });
+  }
+
+  function inspectAndScrollToProcess(pid) {
+    if (!pid) return;
+    const tr = findRowByPid(pid);
+    if (!tr) {
+      addLog(`Processo id ${pid} não encontrado na tabela visível.`, 'warning');
+      return;
+    }
+    document.querySelectorAll('.pje-row-inspected-spotlight').forEach((el) => el.classList.remove('pje-row-inspected-spotlight'));
+    tr.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    tr.classList.add('pje-row-inspected-spotlight');
+    setTimeout(() => { tr.classList.remove('pje-row-inspected-spotlight'); }, 4500);
+    ensureRowExpanded(tr);
+    addLog(`Inspecionando na tabela do PJe: ${cnjOf(tr) || pid}`, 'info');
+  }
+
+  function broadcastConfirmPlan(plan) {
+    if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
+      try {
+        chrome.runtime.sendMessage({ action: 'PJE_CONFIRM_PLAN', plan }).catch(() => { });
+      } catch (e) { }
+    }
+  }
+
+  function broadcastConfirmHide() {
+    if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
+      try {
+        chrome.runtime.sendMessage({ action: 'PJE_CONFIRM_HIDE' }).catch(() => { });
+      } catch (e) { }
+    }
+  }
+
   function hideConfirmUi() {
     const b = document.getElementById('pje-confirm');
-    if (b) { b.style.display = 'none'; b.textContent = ''; }
+    if (b) { b.style.display = 'none'; b.innerHTML = ''; }
+    destroyStickyNotePopover();
+    broadcastConfirmHide();
   }
 
   function showConfirmUi(plan) {
@@ -2676,26 +3251,171 @@
     restorePanel();
     const tabVotoBtn = document.querySelector('.pje-tab-btn[data-tab="voto"]');
     if (tabVotoBtn) tabVotoBtn.click();
-    box.textContent = '';
-    const h = document.createElement('div');
-    h.style.fontWeight = 'bold';
-    h.textContent = `Página ${plan.pagina}: votar "Acompanha o relator" em ${plan.total} processo(s)?`;
-    box.appendChild(h);
-    plan.grupos.forEach((g) => { const l = document.createElement('div'); l.textContent = `• ${g.n}× ${g.nome}`; box.appendChild(l); });
-    const ids = document.createElement('div');
-    ids.style.cssText = 'margin-top:6px; font-size:11px; opacity:.8; word-break:break-all;';
-    ids.textContent = plan.processos.join(', ') + (plan.total > plan.processos.length ? ' …' : '');
-    box.appendChild(ids);
-    const row = document.createElement('div');
-    row.style.cssText = 'display:flex; gap:6px; margin-top:8px;';
-    const ok = document.createElement('button');
-    ok.className = 'pje-btn pje-btn-primary'; ok.style.flex = '1'; ok.textContent = '✔ Confirmar votos';
-    ok.addEventListener('click', () => { hideConfirmUi(); sendCmd('CONFIRM'); });
-    const no = document.createElement('button');
-    no.className = 'pje-btn pje-btn-stop'; no.style.flex = '1'; no.textContent = '✖ Cancelar';
-    no.addEventListener('click', () => { hideConfirmUi(); sendCmd('CANCEL'); });
-    row.appendChild(ok); row.appendChild(no); box.appendChild(row);
-    box.style.display = 'block';
+    box.innerHTML = '';
+
+    const itens = plan.itens || [];
+    const selectedPids = new Set(itens.map((i) => i.pid));
+
+    const isRemover = plan.acao === 'REMOVER';
+    const titleText = isRemover
+      ? `REMOVER votos em ${plan.total} processo(s)?`
+      : `Página ${plan.pagina}: Votar em ${plan.total} processo(s)`;
+
+    const descText = isRemover
+      ? 'O PJe apagará os documentos de voto já preparados para os processos marcados abaixo:'
+      : 'Conferência de voto: passe o mouse para ver a Nota Adesiva com o critério ou clique no processo para rolar no PJe:';
+
+    const header = document.createElement('div');
+    header.innerHTML = `
+      <div class="pje-confirm-header-title">${escapeXml(titleText)}</div>
+      <div class="pje-confirm-header-desc">${escapeXml(descText)}</div>
+    `;
+    box.appendChild(header);
+
+    // Toolbar de seleção
+    const toolbar = document.createElement('div');
+    toolbar.className = 'pje-confirm-toolbar';
+    toolbar.innerHTML = `
+      <label class="pje-confirm-select-all-label">
+        <input type="checkbox" id="pje-confirm-chk-all" checked>
+        <span>Selecionar todos (<b id="pje-confirm-selected-count">${selectedPids.size}</b>/${itens.length})</span>
+      </label>
+      <span class="pje-confirm-hint">💡 Hover = Nota Adesiva | Clique = Rola no PJe</span>
+    `;
+    box.appendChild(toolbar);
+
+    // Lista de itens
+    const list = document.createElement('div');
+    list.className = 'pje-confirm-items-list';
+
+    itens.forEach((item) => {
+      const row = document.createElement('div');
+      row.className = 'pje-confirm-item';
+      row.dataset.pid = item.pid;
+
+      row.innerHTML = `
+        <div class="pje-confirm-item-main">
+          <input type="checkbox" class="pje-confirm-item-chk" data-pid="${escapeXml(item.pid)}" checked>
+          <div class="pje-confirm-item-info">
+            <a href="javascript:void(0)" class="pje-confirm-cnj-link" data-pid="${escapeXml(item.pid)}" title="Clique para rolar e focar neste processo no PJe">
+              ${escapeXml(item.processNum)} ↗
+            </a>
+            <div class="pje-confirm-meta-row">
+              <span class="pje-confirm-relator" title="${escapeXml(item.relatorName)}">👤 ${escapeXml(item.relatorName)}</span>
+              ${item.tipoVotoRelator ? `<span class="pje-confirm-tipo-voto">⚖️ ${escapeXml(item.tipoVotoRelator)}</span>` : ''}
+              <span class="pje-confirm-crit-tag" title="${escapeXml(item.criterioDesc)}">🎯 ${escapeXml(item.criterioShort || 'Critério')}</span>
+            </div>
+          </div>
+        </div>
+        <button type="button" class="pje-btn-inspect-sticky" data-pid="${escapeXml(item.pid)}" title="Ver Nota Adesiva com dados e ementa">
+          📝 Nota
+        </button>
+      `;
+
+      // Checkbox change
+      const chk = row.querySelector('.pje-confirm-item-chk');
+      chk.addEventListener('change', () => {
+        if (chk.checked) {
+          selectedPids.add(item.pid);
+          row.classList.remove('unchecked');
+        } else {
+          selectedPids.delete(item.pid);
+          row.classList.add('unchecked');
+        }
+        updateButtonState();
+      });
+
+      // Hover para exibir a Nota Adesiva Flutuante
+      const triggerElements = [row, row.querySelector('.pje-btn-inspect-sticky')];
+      triggerElements.forEach((el) => {
+        if (!el) return;
+        el.addEventListener('mouseenter', () => {
+          if (stickyCloseTimeout) { clearTimeout(stickyCloseTimeout); stickyCloseTimeout = null; }
+          showStickyNotePopover(item, el);
+        });
+        el.addEventListener('mouseleave', () => {
+          stickyCloseTimeout = setTimeout(destroyStickyNotePopover, 300);
+        });
+      });
+
+      // Clique no CNJ para rolar até o processo no PJe
+      row.querySelector('.pje-confirm-cnj-link')?.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        inspectAndScrollToProcess(item.pid);
+      });
+
+      list.appendChild(row);
+    });
+
+    box.appendChild(list);
+
+    // Botões de confirmação
+    const actionsRow = document.createElement('div');
+    actionsRow.className = 'pje-confirm-actions-row';
+
+    const okBtn = document.createElement('button');
+    okBtn.className = 'pje-btn pje-btn-primary';
+    okBtn.style.flex = '1';
+    okBtn.id = 'pje-btn-confirm-ok';
+
+    const cancelBtn = document.createElement('button');
+    cancelBtn.className = 'pje-btn pje-btn-stop';
+    cancelBtn.style.flex = '1';
+    cancelBtn.id = 'pje-btn-confirm-cancel';
+    cancelBtn.textContent = '✖ Cancelar';
+
+    function updateButtonState() {
+      const count = selectedPids.size;
+      const total = itens.length;
+      okBtn.textContent = isRemover
+        ? `✔ Confirmar remoção (${count})`
+        : `✔ Confirmar ${count} de ${total} voto(s)`;
+      okBtn.disabled = (count === 0);
+
+      const countEl = document.getElementById('pje-confirm-selected-count');
+      if (countEl) countEl.textContent = count;
+      const allChk = document.getElementById('pje-confirm-chk-all');
+      if (allChk) allChk.checked = (count === total && total > 0);
+    }
+
+    // Checkbox selecionar todos
+    toolbar.querySelector('#pje-confirm-chk-all')?.addEventListener('change', (e) => {
+      const checked = e.target.checked;
+      list.querySelectorAll('.pje-confirm-item-chk').forEach((chk) => {
+        chk.checked = checked;
+        const pid = chk.dataset.pid;
+        const row = list.querySelector(`.pje-confirm-item[data-pid="${pid}"]`);
+        if (checked) {
+          selectedPids.add(pid);
+          if (row) row.classList.remove('unchecked');
+        } else {
+          selectedPids.delete(pid);
+          if (row) row.classList.add('unchecked');
+        }
+      });
+      updateButtonState();
+    });
+
+    okBtn.addEventListener('click', () => {
+      hideConfirmUi();
+      sendCmd('CONFIRM', Array.from(selectedPids));
+    });
+
+    cancelBtn.addEventListener('click', () => {
+      hideConfirmUi();
+      sendCmd('CANCEL');
+    });
+
+    actionsRow.appendChild(okBtn);
+    actionsRow.appendChild(cancelBtn);
+    box.appendChild(actionsRow);
+
+    updateButtonState();
+    box.style.display = 'flex';
+    try { box.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) { }
+
+    broadcastConfirmPlan(plan);
   }
 
   function updateUiStatus(status) {
@@ -2707,8 +3427,11 @@
     const btnStart = document.getElementById('pje-btn-start-session');
     const btnPause = document.getElementById('pje-btn-pause');
     const btnStop = document.getElementById('pje-btn-stop');
+    const btnRemove = document.getElementById('pje-btn-remove-votes');
+    if (btnRemove) btnRemove.disabled = (status === 'running' || status === 'paused');
 
     dot.className = `pje-status-dot ${status}`;
+    state.status = status;
     if (status === 'idle' || status === 'stopped') hideConfirmUi();
     if (miniDot) miniDot.className = `pje-status-dot ${status}`;
 
@@ -2724,11 +3447,12 @@
       if (btnPause) btnPause.textContent = '▶ Retomar';
     } else {
       text.textContent = status === 'stopped' ? 'Parado' : 'Pronto para iniciar';
-      if (miniText) miniText.textContent = '⚖️ PJe Voto: Pronto';
+      if (miniText) miniText.textContent = '⚖️ Assistente: Pronto';
       if (btnStart) btnStart.disabled = false;
       if (btnPause) { btnPause.disabled = true; btnPause.textContent = '⏸ Pausar'; }
       if (btnStop) btnStop.disabled = true;
     }
+    broadcastStateToExternalWindows();
   }
 
   function updateUiCounters() {
@@ -2737,6 +3461,7 @@
     set('cnt-crit', state.counters.skippedCriteria);
     set('cnt-rel', state.counters.skippedRelator);
     set('cnt-already', state.counters.alreadyVoted);
+    broadcastStateToExternalWindows();
   }
 
   function updateUiLogs() {
@@ -2760,7 +3485,7 @@
     const miniFeed = document.getElementById('pje-mini-logs-feed');
     if (miniFeed) {
       miniFeed.textContent = '';
-      const recent = state.logs.slice(-4).reverse();
+      const recent = state.logs.slice(0, 4); // mais recentes primeiro
       if (recent.length === 0) {
         miniFeed.innerHTML = '<div class="pje-log-item info">Pronto para iniciar. Clique em "▶ VOTAR NESTA SESSÃO".</div>';
       } else {
@@ -2798,7 +3523,7 @@
         summaryDesc.textContent = 'Clique para configurar critérios de votação';
       } else {
         summaryTitle.textContent = `${activeCount} Critério(s) de Votação Ativo(s)`;
-        summaryDesc.textContent = 'O robô votará quando atender a qualquer uma das regras';
+        summaryDesc.textContent = 'O assistente votará quando atender a qualquer uma das regras';
       }
     }
 
@@ -2810,7 +3535,7 @@
         <div class="pje-rules-empty-card">
           <div class="pje-rules-empty-icon">📋</div>
           <div style="font-weight:700; font-size:14px; color:#f8fafc; margin-bottom:4px;">Nenhum critério configurado</div>
-          <div>Clique no botão acima <b>"➕ Adicionar Novo Critério"</b> para definir quando o robô deve votar.</div>
+          <div>Clique no botão acima <b>"➕ Adicionar Novo Critério"</b> para definir quando o assistente deve votar.</div>
         </div>`;
       return;
     }

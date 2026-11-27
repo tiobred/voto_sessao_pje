@@ -26,7 +26,7 @@ class VotingApp(ctk.CTk):
     def __init__(self):
         super().__init__()
 
-        self.title("Robô de Voto PJe - Plenário Virtual (TJBA)")
+        self.title("Assistente de Sessão Virtual - Plenário Virtual (TJBA)")
         self.geometry("1180x780")
         self.minsize(1040, 680)
 
@@ -48,7 +48,7 @@ class VotingApp(ctk.CTk):
 
         title_lbl = ctk.CTkLabel(
             title_box,
-            text="🗳️ Robô de Voto PJe - Plenário Virtual",
+            text="🗳️ Assistente de Sessão Virtual - Plenário Virtual",
             font=ctk.CTkFont(size=20, weight="bold"),
             text_color="#f8fafc"
         )
@@ -230,7 +230,7 @@ class VotingApp(ctk.CTk):
 
         self.btn_start = ctk.CTkButton(
             actions_frame,
-            text="▶ INICIAR ROBÔ",
+            text="▶ INICIAR ASSISTENTE",
             font=ctk.CTkFont(size=15, weight="bold"),
             fg_color="#16a34a",
             hover_color="#15803d",
@@ -323,7 +323,7 @@ class VotingApp(ctk.CTk):
 
         self.status_lbl = ctk.CTkLabel(
             footer,
-            text="🟢 Robô pronto para iniciar.",
+            text="🟢 Assistente pronto para iniciar.",
             font=ctk.CTkFont(size=12, weight="bold"),
             text_color="#22c55e"
         )
@@ -529,7 +529,7 @@ class VotingApp(ctk.CTk):
                 pass
 
         self.mini_bar = ctk.CTkToplevel(self)
-        self.mini_bar.title("Robô PJe - Ativo")
+        self.mini_bar.title("Assistente de Sessão - Ativo")
         self.mini_bar.overrideredirect(True)
         self.mini_bar.attributes("-topmost", True)
 
@@ -643,7 +643,7 @@ class VotingApp(ctk.CTk):
             self.btn_start.configure(state="normal", fg_color="#16a34a")
             self.btn_pause.configure(state="disabled", text="⏸ Pausar", fg_color="#d97706")
             self.btn_stop.configure(state="disabled")
-            self.status_lbl.configure(text="🟢 Robô pronto para iniciar.", text_color="#22c55e")
+            self.status_lbl.configure(text="🟢 Assistente pronto para iniciar.", text_color="#22c55e")
             # Restaura janela principal se estava em overlay
             if hasattr(self, "mini_bar") and self.mini_bar:
                 try:

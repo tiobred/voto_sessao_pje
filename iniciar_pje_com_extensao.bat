@@ -1,6 +1,6 @@
 @echo off
 chcp 65001 >nul
-title PJe Voto Automático - Inicializador Rápido
+title Assistente de Sessão Virtual - Inicializador Rápido
 
 :: Define o caminho da pasta da extensão (mesma pasta deste arquivo ou subpasta extensao_chrome)
 set "BASE_DIR=%~dp0"
@@ -11,7 +11,7 @@ if exist "%BASE_DIR%extensao_chrome\manifest.json" (
 )
 
 echo ======================================================================
-echo           ⚖️ PJe Voto Automático - Des. Raimundo Nonato
+echo       ⚖️ Assistente de Sessão Virtual - Des. Raimundo Nonato
 echo ======================================================================
 echo.
 echo [1/2] Localizando a extensão...
@@ -35,14 +35,14 @@ if "%CHROME_BIN%"=="" (
     exit /b 1
 )
 
-echo [2/2] Abrindo o Google Chrome com a extensão carregada automaticamente...
+echo [2/2] Abrindo o Google Chrome com o Assistente de Sessão Virtual carregado...
 echo.
 
 :: Inicia o Chrome com a extensão carregada diretamente
 start "" "%CHROME_BIN%" --load-extension="%EXT_DIR%" "https://pje2g.tjba.jus.br/pje-2g/"
 
 echo ======================================================================
-echo Pronto! O Chrome foi iniciado com a extensão ativa e na página do PJe.
+echo Pronto! O Chrome foi iniciado com o assistente ativo e na página do PJe.
 echo ======================================================================
 timeout /t 5 >nul
 exit /b 0

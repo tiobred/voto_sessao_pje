@@ -1,4 +1,4 @@
-# ⚖️ Robô e Extensão de Voto PJe - Plenário Virtual (TJBA)
+# ⚖️ Assistente de Sessão Virtual - Plenário Virtual (TJBA)
 **Perfil:** Gabinete do Desembargador Raimundo Nonato  
 **Objetivo:** Automatizar com segurança o acompanhamento de voto do relator no Plenário Virtual do PJe 2º Grau do TJBA.
 
