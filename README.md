@@ -4,24 +4,40 @@
 
 ---
 
-## 🌟 Solução Principal (Recomendada): Extensão Chrome Manifest V3
+## 🛡️ Solução Principal (Recomendada): Aplicativo Portátil Sem Extensão (CDP)
 
-A extensão do Chrome roda **direto dentro do navegador onde você já está autenticado no PJe**, eliminando riscos de deslogar por SSO, problemas de captura de tela ou conflitos de mouse.
+Ideal para ambientes corporativos onde a infraestrutura remove extensões instaladas no Chrome. O aplicativo abre o **Google Chrome real** (com fallback automático para **Microsoft Edge**) usando um perfil dedicado, **sem instalar nada em `chrome://extensions`** e mantendo 100% de compatibilidade com **certificado digital A3 / PJeOffice**.
 
-### Vantagens da Extensão:
-- **`all_frames: true`:** Acessa e manipula diretamente os elementos de qualquer iframe do PJe.
-- **Não rouba o cursor do mouse:** Você pode continuar usando seu computador normalmente.
-- **Painel Flutuante Integrado:** Aparece dentro do próprio PJe com botões *Iniciar*, *Pausar*, *Parar*, contadores em tempo real e realces coloridos nas linhas da tabela.
-- **Auditoria Instantânea:** Botão para exportar relatório CSV completo da sessão com um clique.
+### Vantagens:
+- **Imune à remoção de extensões:** Não utiliza `chrome://extensions`, `--load-extension` nem banners de automação.
+- **Fonte única de verdade:** Injeta automaticamente os mesmos scripts e estilos de [`extensao_chrome`](file:///c:/Users/Anderson/robo_voto_deso_raimundo/extensao_chrome) em todas as páginas e iframes do PJe via CDP.
+- **Dois monitores:** Botão `↗️` ou `Alt + J` abre a **Janela Independente** sincronizada em tempo real via servidor local.
+- **Dados persistentes:** Critérios, relatores de confiança e histórico de votos são salvos em `%LOCALAPPDATA%\AssistenteSessaoVirtual\storage.json` (preservados ao atualizar o `.exe`).
 
-### Como Ativar:
+### Como Gerar e Usar o Executável Portátil (`.exe`):
+1. Execute [`build_exe.bat`](file:///c:/Users/Anderson/robo_voto_deso_raimundo/build_exe.bat) para gerar `dist\AssistenteSessaoVirtual.exe`.
+2. Copie `AssistenteSessaoVirtual.exe` para a máquina do gabinete (não precisa instalar Python lá) e dê dois cliques — ou execute [`instalar_atalho_sem_extensao.bat`](file:///c:/Users/Anderson/robo_voto_deso_raimundo/instalar_atalho_sem_extensao.bat) para criar o atalho na Área de Trabalho.
+3. Opções de linha de comando úteis (no `.exe` ou via `python assistente_launcher.py`):
+   - Padrão (sem argumentos): abre o PJe 2º Grau Produção (`https://pje2g.tjba.jus.br/pje-2g/`).
+   - `--simulacao`: abre `https://pje2g-simulacao-210.tjba.jus.br/`.
+   - `--local`: abre a simulação local embutida (`test_pje_simulacao.html`) sem precisar de servidor separado.
+   - `--browser edge`: força abertura pelo Microsoft Edge (padrão: `auto` = Chrome com fallback para Edge).
+   - `--detached`: já abre a Janela Independente ao iniciar.
+
+---
+
+## 🧩 Alternativa: Extensão Chrome Manifest V3
+
+O mesmo código de [`extensao_chrome`](file:///c:/Users/Anderson/robo_voto_deso_raimundo/extensao_chrome) continua 100% compatível como extensão tradicional (para desenvolvimento ou ambientes onde a TI liberou via GPO/allowlist):
+
+### Como Ativar como Extensão:
 1. No Google Chrome, acesse `chrome://extensions`.
 2. Ative o **Modo do desenvolvedor** (canto superior direito).
 3. Clique em **Carregar sem compactação** e selecione a pasta [`extensao_chrome`](file:///c:/Users/Anderson/robo_voto_deso_raimundo/extensao_chrome).
 4. Para testar localmente antes de usar no PJe, execute [`testar_simulacao.bat`](file:///c:/Users/Anderson/robo_voto_deso_raimundo/testar_simulacao.bat).
 5. Abra o PJe (`https://pje2g-simulacao-210.tjba.jus.br/` ou produção) e use o painel flutuante!
 
-Consulte o guia completo em: [`extensao_chrome/README.md`](file:///c:/Users/Anderson/robo_voto_deso_raimundo/extensao_chrome/README.md).
+Consulte o guia completo da interface em: [`extensao_chrome/README.md`](file:///c:/Users/Anderson/robo_voto_deso_raimundo/extensao_chrome/README.md).
 
 ---
 

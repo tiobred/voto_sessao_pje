@@ -8,6 +8,11 @@ env/
 venv/
 .venv/
 
+# Build PyInstaller
+build/
+dist/
+*.spec
+
 # Relatórios gerados
 relatorios/
 *.xls
