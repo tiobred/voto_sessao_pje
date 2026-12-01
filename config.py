@@ -18,7 +18,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "known_environments": {
         "Simulação 210 (TJBA)": "https://pje2g-simulacao-210.tjba.jus.br/",
         "Simulação Geral (TJBA)": "https://pje2g-simulacao.tjba.jus.br/",
-        "Produção 2º Grau (TJBA)": "https://pje2g.tjba.jus.br/pje-2g/",
+        "Produção 2º Grau (TJBA)": "https://pje2g.tjba.jus.br/",
     },
     "lotacoes": [
         "2ª Câmara Cível",

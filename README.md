@@ -23,7 +23,7 @@ Para evitar falsos positivos de antivírus corporativo causados pelo empacotamen
 *(Alternativa PyInstaller `.exe` único: [`build_exe.bat`](file:///c:/Users/Anderson/robo_voto_deso_raimundo/build_exe.bat) gera `dist\AssistenteSessaoVirtual.exe`, mas pode exigir exceção de antivírus corporativo por não possuir assinatura digital.)*
 
 ### Opções de Linha de Comando (no launcher ou via `python assistente_launcher.py`):
-   - Padrão (sem argumentos): abre o PJe 2º Grau Produção (`https://pje2g.tjba.jus.br/pje-2g/`).
+   - Padrão (sem argumentos): abre o PJe 2º Grau Produção (`https://pje2g.tjba.jus.br/`).
    - `--simulacao`: abre `https://pje2g-simulacao-210.tjba.jus.br/`.
    - `--local`: abre a simulação local embutida (`test_pje_simulacao.html`) sem precisar de servidor separado.
    - `--browser edge`: força abertura pelo Microsoft Edge (padrão: `auto` = Chrome com fallback para Edge).

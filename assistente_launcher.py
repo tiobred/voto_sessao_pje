@@ -17,7 +17,7 @@ from pathlib import Path
 from launcher.cdp_manager import CdpAssistenteHub
 from launcher.storage import get_app_data_dir
 
-URL_PRODUCAO = "https://pje2g.tjba.jus.br/pje-2g/"
+URL_PRODUCAO = "https://pje2g.tjba.jus.br/"
 URL_SIMULACAO = "https://pje2g-simulacao-210.tjba.jus.br/"
 
 

@@ -39,7 +39,7 @@ echo [2/2] Abrindo o Google Chrome com o Assistente de Sessão Virtual carregado
 echo.
 
 :: Inicia o Chrome com a extensão carregada diretamente
-start "" "%CHROME_BIN%" --load-extension="%EXT_DIR%" "https://pje2g.tjba.jus.br/pje-2g/"
+start "" "%CHROME_BIN%" --load-extension="%EXT_DIR%" "https://pje2g.tjba.jus.br/"
 
 echo ======================================================================
 echo Pronto! O Chrome foi iniciado com o assistente ativo e na página do PJe.
