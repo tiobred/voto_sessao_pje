@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 
 from launcher.cdp_manager import CdpAssistenteHub
+from launcher.storage import get_app_data_dir
 
 URL_PRODUCAO = "https://pje2g.tjba.jus.br/pje-2g/"
 URL_SIMULACAO = "https://pje2g-simulacao-210.tjba.jus.br/"
@@ -94,9 +95,19 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
 
+    log_file = get_app_data_dir() / "launcher.log"
+    handlers: list[logging.Handler] = []
+    try:
+        handlers.append(logging.FileHandler(log_file, mode="w", encoding="utf-8"))
+    except OSError:
+        pass
+    if sys.stderr is not None:
+        handlers.append(logging.StreamHandler(sys.stderr))
+
     logging.basicConfig(
         level=logging.DEBUG if args.debug else logging.INFO,
         format="%(asctime)s [%(levelname)s] %(message)s",
+        handlers=handlers or None,
     )
 
     if args.url:
@@ -122,10 +133,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     except Exception as exc:
         logging.exception("Falha ao iniciar o Assistente de Sessão Virtual")
-        if getattr(sys, "frozen", False):
+        if getattr(sys, "frozen", False) or sys.stderr is None:
             show_error_dialog(
                 "Assistente de Sessão Virtual - Erro",
-                f"Não foi possível iniciar o Assistente:\n\n{exc}",
+                f"Não foi possível iniciar o Assistente:\n\n{exc}\n\nLog detalhado em:\n{log_file}",
             )
         return 1
 

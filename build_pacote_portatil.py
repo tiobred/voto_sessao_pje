@@ -110,32 +110,68 @@ def write_crlf_utf8(path: Path, text: str) -> None:
 
 
 def write_helper_scripts(app_dir: Path) -> None:
-    print("[5/6] Criando inicializadores e instruções de uso...")
+    print("[5/6] Criando instalador local, inicializadores e instruções de uso...")
 
     iniciar_bat = """@echo off
 title Assistente de Sessao Virtual (PJe TJBA)
-cd /d "%~dp0"
-start "" "%~dp0runtime\\pythonw.exe" "%~dp0assistente_launcher.py" %*
+set "LOCAL_APP=%LOCALAPPDATA%\\AssistenteSessaoVirtual\\app"
+
+if exist "%LOCAL_APP%\\runtime\\pythonw.exe" (
+    start "" "%LOCAL_APP%\\runtime\\pythonw.exe" "%LOCAL_APP%\\assistente_launcher.py" %*
+    exit /b 0
+)
+
+pushd "%~dp0" >nul 2>&1
+if errorlevel 1 (
+    echo [AVISO] Voce esta executando a partir de uma pasta de rede.
+    echo Execute primeiro "Instalar Assistente (PJe).bat" para copiar para o disco local.
+    pause
+    exit /b 1
+)
+start "" "%CD%\\runtime\\pythonw.exe" "%CD%\\assistente_launcher.py" %*
+popd >nul 2>&1
 exit /b 0
 """
     write_crlf_ascii(app_dir / "Iniciar Assistente (PJe).bat", iniciar_bat)
 
-    atalho_bat = '''@echo off
-title Assistente de Sessao Virtual - Criar Atalho na Area de Trabalho
-set "APP_DIR=%~dp0"
-if "%APP_DIR:~-1%"=="\\" set "APP_DIR=%APP_DIR:~0,-1%"
+    instalar_bat = '''@echo off
+title Instalar Assistente de Sessao Virtual (PJe TJBA)
 
-set "PYTHONW=%APP_DIR%\\runtime\\pythonw.exe"
-set "SCRIPT=%APP_DIR%\\assistente_launcher.py"
-set "ICON=%APP_DIR%\\extensao_chrome\\icons\\icon.ico"
+set "SRC_DIR=%~dp0"
+if "%SRC_DIR:~-1%"=="\\" set "SRC_DIR=%SRC_DIR:~0,-1%"
+set "DEST_DIR=%LOCALAPPDATA%\\AssistenteSessaoVirtual\\app"
 
-if not exist "%PYTHONW%" (
-    echo [ERRO] Arquivo runtime\\pythonw.exe nao encontrado.
-    echo Certifique-se de ter extraido TODOS os arquivos do ZIP antes de executar.
+echo ======================================================================
+echo   Instalando Assistente de Sessao Virtual no computador local...
+echo ======================================================================
+echo.
+echo Origem:  "%SRC_DIR%"
+echo Destino: "%DEST_DIR%"
+echo.
+
+if not exist "%SRC_DIR%\\runtime\\pythonw.exe" (
+    echo [ERRO] Arquivos nao encontrados.
+    echo Extraia TODOS os arquivos do ZIP antes de executar este instalador.
     pause
     exit /b 1
 )
 
+if not exist "%DEST_DIR%" mkdir "%DEST_DIR%"
+
+echo [1/2] Copiando arquivos para o disco local (evita bloqueios de rede)...
+robocopy "%SRC_DIR%" "%DEST_DIR%" /E /MIR /R:2 /W:1 /NFL /NDL /NJH /NJS /NC /NS /NP >nul
+if %ERRORLEVEL% GEQ 8 (
+    echo [ERRO] Falha ao copiar arquivos para "%DEST_DIR%". Codigo: %ERRORLEVEL%
+    echo Feche o Assistente se estiver aberto e tente novamente.
+    if not "%~1"=="--nopause" pause
+    exit /b 1
+)
+
+set "PYTHONW=%DEST_DIR%\\runtime\\pythonw.exe"
+set "SCRIPT=%DEST_DIR%\\assistente_launcher.py"
+set "ICON=%DEST_DIR%\\extensao_chrome\\icons\\icon.ico"
+
+echo [2/2] Criando atalho na Area de Trabalho...
 set "VBS=%TEMP%\\criar_atalho_assistente_pje.vbs"
 (
     echo Set oWS = WScript.CreateObject("WScript.Shell"^)
@@ -143,7 +179,7 @@ set "VBS=%TEMP%\\criar_atalho_assistente_pje.vbs"
     echo Set oLink = oWS.CreateShortcut(sLink^)
     echo oLink.TargetPath = "%PYTHONW%"
     echo oLink.Arguments = """%SCRIPT%"""
-    echo oLink.WorkingDirectory = "%APP_DIR%"
+    echo oLink.WorkingDirectory = "%DEST_DIR%"
     echo oLink.Description = "Abre o PJe 2G com o Assistente de Sessao Virtual (sem extensao Chrome)"
     echo If CreateObject("Scripting.FileSystemObject"^).FileExists("%ICON%"^) Then
     echo     oLink.IconLocation = "%ICON%, 0"
@@ -154,39 +190,44 @@ set "VBS=%TEMP%\\criar_atalho_assistente_pje.vbs"
 cscript //nologo "%VBS%"
 del "%VBS%" >nul 2>&1
 
+echo.
 echo ======================================================================
-echo  [OK] Atalho criado com sucesso na Area de Trabalho!
+echo  [OK] Instalacao concluida com sucesso!
+echo.
+echo  Atalho criado na Area de Trabalho:
 echo       "Assistente de Sessao Virtual (PJe)"
 echo.
-echo  Basta dar dois cliques no icone da Area de Trabalho para abrir o PJe.
+echo  O Assistente foi instalado localmente em:
+echo       %DEST_DIR%
+echo.
+echo  Voce ja pode abrir pelo icone da Area de Trabalho!
 echo ======================================================================
 echo.
-pause
+if not "%~1"=="--nopause" pause
 exit /b 0
 '''
-    write_crlf_ascii(app_dir / "Criar Atalho na Area de Trabalho.bat", atalho_bat)
+    write_crlf_ascii(app_dir / "Instalar Assistente (PJe).bat", instalar_bat)
 
     leiame = f"""ASSISTENTE DE SESSAO VIRTUAL - PJe 2G (TJBA)
 Pacote Portatil com Python Oficial Assinado (Sem PyInstaller / Sem Extensao Chrome)
 ====================================================================================
 
-COMO INSTALAR E USAR (3 PASSOS):
+COMO INSTALAR E USAR (2 PASSOS):
 
-1. Extraia TODA esta pasta para um local fixo no seu computador
-   (exemplo: C:\\Users\\SeuUsuario\\Documentos\\AssistenteSessaoVirtual).
-   Nao execute diretamente de dentro do arquivo .zip.
+1. Extraia o ZIP e de dois cliques em "Instalar Assistente (PJe).bat".
+   - Ele copia automaticamente o Assistente para o seu disco local
+     (%LOCALAPPDATA%\\AssistenteSessaoVirtual\\app) — funcionando inclusive se voce
+     extraiu o ZIP em uma pasta de rede — e cria o icone na Area de Trabalho.
 
-2. De dois cliques em "Criar Atalho na Area de Trabalho.bat".
-   Isso criara o icone "Assistente de Sessao Virtual (PJe)" na Area de Trabalho.
+2. No dia a dia, de dois cliques no icone da Area de Trabalho:
+   "Assistente de Sessao Virtual (PJe)".
+   - O Chrome (ou Edge) abrira direto no PJe 2G com o assistente ativo,
+     sem instalar nenhuma extensao em chrome://extensions.
 
-3. Para usar no dia a dia, de dois cliques no icone da Area de Trabalho
-   (ou em "Iniciar Assistente (PJe).bat").
-   O navegador Chrome (ou Edge) abrira direto no PJe 2G com o assistente ativo,
-   sem instalar nenhuma extensao em chrome://extensions.
-
-ONDE FICAM SALVOS SEUS CRITERIOS E HISTORICO:
-- Em %LOCALAPPDATA%\\AssistenteSessaoVirtual\\storage.json
-- Mesmo ao atualizar esta pasta no futuro, seus criterios e relatores permanecem salvos.
+ONDE FICAM SALVOS SEUS CRITERIOS, HISTORICO E LOG:
+- Configuracoes e historico: %LOCALAPPDATA%\\AssistenteSessaoVirtual\\storage.json
+- Log de diagnostico:        %LOCALAPPDATA%\\AssistenteSessaoVirtual\\launcher.log
+- Mesmo ao reinstalar uma versao nova, seus criterios e relatores permanecem salvos.
 
 NOTA DE TRANSPARENCIA PARA A TI / SEGURANCA:
 - Nenhum executavel empacotado/nao assinado e utilizado neste pacote.

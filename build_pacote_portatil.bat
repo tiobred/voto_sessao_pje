@@ -9,3 +9,4 @@ if errorlevel 1 (
 )
 if not "%~1"=="--nopause" pause
 exit /b 0
+

@@ -125,8 +125,8 @@ class CdpAssistenteHub:
         task.add_done_callback(self._bg_tasks.discard)
         return task
 
-    def _try_reuse_existing_session(self) -> bool:
-        """Se o Assistente já estiver rodando no perfil dedicado, apenas abre a URL nele."""
+    async def _try_reuse_existing_session(self) -> bool:
+        """Se o Assistente já estiver rodando no perfil dedicado, abre a URL nele e foca a janela."""
         if not self.session_meta_path.is_file():
             return False
         try:
@@ -134,28 +134,54 @@ class CdpAssistenteHub:
             cdp_port = int(meta.get("cdp_port", 0))
             if not cdp_port:
                 return False
-            # Confirma se o navegador da sessão anterior ainda responde no CDP
-            fetch_json_sync(f"http://127.0.0.1:{cdp_port}/json/version", timeout=1.0)
-            browser_exe = meta.get("browser_exe")
-            if browser_exe and Path(browser_exe).is_file():
-                subprocess.Popen(
-                    [
-                        browser_exe,
-                        f"--user-data-dir={self.profile_dir}",
-                        self.initial_url,
-                    ],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
+            info = await asyncio.to_thread(
+                fetch_json_sync, f"http://127.0.0.1:{cdp_port}/json/version", 1.5
+            )
+            ws_url = info.get("webSocketDebuggerUrl")
+            if not ws_url:
+                return False
+
+            target_url = self.initial_url
+            if target_url == "__LOCAL_SIM__":
+                http_port = int(meta.get("http_port", 0))
+                if http_port:
+                    target_url = f"http://localhost:{http_port}/ext/test_pje_simulacao.html"
+                else:
+                    return False
+
+            async with connect(str(ws_url), max_size=4 * 1024 * 1024) as ws:
+                await ws.send(
+                    json.dumps(
+                        {
+                            "id": 1,
+                            "method": "Target.createTarget",
+                            "params": {"url": target_url},
+                        }
+                    )
                 )
-                return True
+                resp_raw = await asyncio.wait_for(ws.recv(), timeout=3.0)
+                resp = json.loads(resp_raw)
+                tid = (resp.get("result") or {}).get("targetId")
+                if tid:
+                    await ws.send(
+                        json.dumps(
+                            {
+                                "id": 2,
+                                "method": "Target.activateTarget",
+                                "params": {"targetId": tid},
+                            }
+                        )
+                    )
+                    await asyncio.wait_for(ws.recv(), timeout=2.0)
+            return True
         except Exception:
-            pass
-        return False
+            self._clear_session_meta()
+            return False
 
     async def run(self) -> None:
         """Executa o ciclo completo do launcher até o usuário fechar o navegador."""
-        if self._try_reuse_existing_session():
-            log.info("Sessão ativa do Assistente detectada; aba aberta no navegador já em execução.")
+        if await self._try_reuse_existing_session():
+            log.info("Sessão ativa do Assistente detectada; aba aberta e focada no navegador já em execução.")
             return
 
         self.browser_name, self.browser_exe = find_browser_executable(self.browser_preference)

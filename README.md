@@ -18,7 +18,7 @@ Ideal para ambientes corporativos onde a infraestrutura remove extensões instal
 Para evitar falsos positivos de antivírus corporativo causados pelo empacotamento PyInstaller, utilize o **Pacote Portátil com Python Oficial Assinado**:
 1. Execute [`build_pacote_portatil.bat`](file:///c:/Users/Anderson/robo_voto_deso_raimundo/build_pacote_portatil.bat) (ou `python build_pacote_portatil.py`).
 2. Ele gera `dist_portatil\AssistenteSessaoVirtual_Portatil.zip` (~11 MB), contendo **apenas binários oficiais assinados pela Python Software Foundation** (zero `.exe`/`.pyd` não assinados) e o código-fonte do Assistente em texto aberto.
-3. Na máquina do gabinete: extraia o `.zip` em uma pasta fixa (ex.: `Documentos\AssistenteSessaoVirtual`) e dê dois cliques em `Criar Atalho na Area de Trabalho.bat` — depois basta usar o ícone criado na Área de Trabalho!
+3. Na máquina do gabinete: extraia o `.zip` (pode ser até em pasta de rede ou Downloads) e dê dois cliques em `Instalar Assistente (PJe).bat` — ele copia tudo para `%LOCALAPPDATA%\AssistenteSessaoVirtual\app\` e cria o ícone na Área de Trabalho!
 
 *(Alternativa PyInstaller `.exe` único: [`build_exe.bat`](file:///c:/Users/Anderson/robo_voto_deso_raimundo/build_exe.bat) gera `dist\AssistenteSessaoVirtual.exe`, mas pode exigir exceção de antivírus corporativo por não possuir assinatura digital.)*
 
