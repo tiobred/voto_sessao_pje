@@ -14,10 +14,15 @@ Ideal para ambientes corporativos onde a infraestrutura remove extensões instal
 - **Dois monitores:** Botão `↗️` ou `Alt + J` abre a **Janela Independente** sincronizada em tempo real via servidor local.
 - **Dados persistentes:** Critérios, relatores de confiança e histórico de votos são salvos em `%LOCALAPPDATA%\AssistenteSessaoVirtual\storage.json` (preservados ao atualizar o `.exe`).
 
-### Como Gerar e Usar o Executável Portátil (`.exe`):
-1. Execute [`build_exe.bat`](file:///c:/Users/Anderson/robo_voto_deso_raimundo/build_exe.bat) para gerar `dist\AssistenteSessaoVirtual.exe`.
-2. Copie `AssistenteSessaoVirtual.exe` para a máquina do gabinete (não precisa instalar Python lá) e dê dois cliques — ou execute [`instalar_atalho_sem_extensao.bat`](file:///c:/Users/Anderson/robo_voto_deso_raimundo/instalar_atalho_sem_extensao.bat) para criar o atalho na Área de Trabalho.
-3. Opções de linha de comando úteis (no `.exe` ou via `python assistente_launcher.py`):
+### Como Gerar e Distribuir o Pacote Portátil (Recomendado para Rede Corporativa / TJBA):
+Para evitar falsos positivos de antivírus corporativo causados pelo empacotamento PyInstaller, utilize o **Pacote Portátil com Python Oficial Assinado**:
+1. Execute [`build_pacote_portatil.bat`](file:///c:/Users/Anderson/robo_voto_deso_raimundo/build_pacote_portatil.bat) (ou `python build_pacote_portatil.py`).
+2. Ele gera `dist_portatil\AssistenteSessaoVirtual_Portatil.zip` (~11 MB), contendo **apenas binários oficiais assinados pela Python Software Foundation** (zero `.exe`/`.pyd` não assinados) e o código-fonte do Assistente em texto aberto.
+3. Na máquina do gabinete: extraia o `.zip` em uma pasta fixa (ex.: `Documentos\AssistenteSessaoVirtual`) e dê dois cliques em `Criar Atalho na Area de Trabalho.bat` — depois basta usar o ícone criado na Área de Trabalho!
+
+*(Alternativa PyInstaller `.exe` único: [`build_exe.bat`](file:///c:/Users/Anderson/robo_voto_deso_raimundo/build_exe.bat) gera `dist\AssistenteSessaoVirtual.exe`, mas pode exigir exceção de antivírus corporativo por não possuir assinatura digital.)*
+
+### Opções de Linha de Comando (no launcher ou via `python assistente_launcher.py`):
    - Padrão (sem argumentos): abre o PJe 2º Grau Produção (`https://pje2g.tjba.jus.br/pje-2g/`).
    - `--simulacao`: abre `https://pje2g-simulacao-210.tjba.jus.br/`.
    - `--local`: abre a simulação local embutida (`test_pje_simulacao.html`) sem precisar de servidor separado.

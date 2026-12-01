@@ -8,9 +8,10 @@ env/
 venv/
 .venv/
 
-# Build PyInstaller
+# Build PyInstaller / Pacote Portátil
 build/
 dist/
+dist_portatil/
 *.spec
 
 # Relatórios gerados
